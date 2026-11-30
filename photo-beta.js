@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const tg=window.Telegram?.WebApp;if(Number(tg?.initDataUnsafe?.user?.id)!==564525966||!tg.initData)return;
-const base='https://dev-api.via-r-order.com/api/crm/photo-beta',headers={'X-Telegram-Init-Data':tg.initData};
+const base='https://api.via-r-order.com/api/crm/photo-beta',headers={'X-Telegram-Init-Data':tg.initData};
 const menu=document.getElementById('crmMenu');if(!menu)return;
 const el=(tag,t='')=>{const x=document.createElement(tag);x.textContent=t;return x};
 const button=(t,fn)=>{const b=el('button',t);b.type='button';b.onclick=fn;return b};

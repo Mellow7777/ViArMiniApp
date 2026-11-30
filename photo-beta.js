@@ -36,7 +36,15 @@ function orderProduct(p){
  function choose(u){unit=u;qty.step=qty.min=u==='шт'?'1':'0.1';qty.value=qty.min;qty.inputMode=u==='шт'?'numeric':'decimal';for(const b of unitRow.children)b.classList.toggle('selected',b.textContent===u);update()}
  for(const u of units)unitRow.append(button(u,()=>choose(u)));qty.oninput=update;sheet.append(unitRow,price,qty,total,status);const submit=styledButton('Додати в замовлення',()=>{const q=Number(qty.value),step=unit==='шт'?1:.1;if(!Number.isFinite(q)||q<step||Math.abs(q/step-Math.round(q/step))>1e-6){status.textContent='Вкажіть коректну кількість (крок '+step+')';return}if(String(getSelectedShop()?.id)!==String(shop.id)||!product.isAvailable||!canAddProductByStock(product)){status.textContent='Точка або наявність змінилася. Відкрийте товар повторно.';return}submit.disabled=true;try{setActiveOperation('order');addToCart(product,q,unit);dismiss();const notice=el('div','✓ Додано в замовлення');notice.className='pb-order-notice';panel.append(notice);setTimeout(()=>notice.remove(),1800)}catch(e){status.textContent='Не вдалося завершити дію. Перевірте кошик.'}},'pb-primary');sheet.append(submit,button('Скасувати',dismiss));choose(unit);
 }
-function orderContext(){const shop=typeof getSelectedShop==='function'?getSelectedShop():null;const row=el('div');row.className='pb-order-context';row.append(el('span',shop?'Точка: '+getShopDisplayName(shop):'Для замовлення оберіть торгову точку'),button('Кошик',()=>{close();openCartDrawer()}));return row}
+function openCatalogCart(){
+ const drawer=document.getElementById('cartDrawer');
+ if(!drawer||typeof openCartDrawer!=='function')return;
+ // Keep the gallery mounted; the existing cart overlays it.
+ drawer.classList.add('pb-cart-on-top');
+ const observer=new MutationObserver(()=>{if(!drawer.classList.contains('show')){observer.disconnect();drawer.classList.remove('pb-cart-on-top')}});
+ try{openCartDrawer();if(drawer.classList.contains('show'))observer.observe(drawer,{attributes:true,attributeFilter:['class']});else drawer.classList.remove('pb-cart-on-top')}catch(e){observer.disconnect();drawer.classList.remove('pb-cart-on-top');throw e}
+}
+function orderContext(){const shop=typeof getSelectedShop==='function'?getSelectedShop():null;const row=el('div');row.className='pb-order-context';row.append(el('span',shop?'Точка: '+getShopDisplayName(shop):'Для замовлення оберіть торгову точку'),button('Кошик',openCatalogCart));return row}
 let back=categories;
 let zoom=false, activeGallery=false;
 function columns(){return zoom?1:matchMedia('(min-width: 700px) and (orientation: landscape)').matches?3:matchMedia('(min-width: 600px)').matches?2:1}

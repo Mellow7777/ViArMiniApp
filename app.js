@@ -28,7 +28,7 @@ const productGroups = [
 
 const state = {
     activeMode: "order",
-    selectedGroup: "Все",
+    selectedCategory: "Все",
     invoiceForm: "2",
     productSearchQuery: "",
     drawerMode: "order",
@@ -289,7 +289,7 @@ async function initializeApp() {
 ]);
     restoreSelectedShop();
 
-    renderGroups();
+    renderCategories();
     renderProducts();
     renderPriorityProductsButton();
 
@@ -463,44 +463,6 @@ function getDrawerCart() {
     return state.drawerMode === "return"
         ? state.returnCart
         : state.orderCart;
-}
-
-function renderGroups() {
-    if (!elements.categories) {
-        return;
-    }
-
-    elements.categories.innerHTML = "";
-
-    productGroups.forEach((group) => {
-        const button = document.createElement("button");
-
-        button.type = "button";
-        button.className = "category-button";
-        button.textContent = group;
-
-        if (state.selectedGroup === group) {
-            button.classList.add("active");
-        }
-
-        button.addEventListener("click", () => {
-            state.selectedGroup = group;
-
-            // Полностью сбрасываем сохранённый поиск
-            state.productSearchQuery = "";
-
-            // Поле поиска тоже очищаем
-            if (elements.productSearch) {
-                elements.productSearch.value = "";
-                elements.productSearch.blur();
-            }
-
-            renderGroups();
-            renderProducts();
-        });
-
-        elements.categories.appendChild(button);
-    });
 }
 
 async function loadProducts() {
@@ -1160,14 +1122,9 @@ const uniqueCategories = [
             "click",
             () => {
                 state.selectedCategory =
-                    category;
-
-                state.productSearchQuery = "";
+                    state.selectedCategory === category ? "Все" : category;
 
                 if (elements.productSearch) {
-                    elements.productSearch.value =
-                        "";
-
                     elements.productSearch.blur();
                 }
 
@@ -2820,11 +2777,6 @@ function bindEvents() {
         () => {
             state.productSearchQuery =
                 elements.productSearch.value.trim();
-
-            if (state.productSearchQuery.length > 0) {
-                state.selectedCategory = "Все";
-                renderCategories();
-            }
 
             renderProducts();
         }

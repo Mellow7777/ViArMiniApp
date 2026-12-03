@@ -37,3 +37,12 @@
 
 .cw-festive-footer .cw-garland{display:block;width:100%;height:clamp(22px,4dvh,38px);overflow:visible}.cw-cart-show .cw-festive-footer{border-top:0;padding-top:0}.cw-cart-show .cw-festive-footer:before,.cw-cart-show .cw-festive-footer:after{display:none}.cw-cart-show .cw-wheel-wrap{width:min(82vw,440px,max(90px,calc(100dvh - 325px)))}
 @media(max-height:520px){.cw-cart-show .cw-wheel-wrap{width:min(70vw,max(90px,calc(100dvh - 275px)))}}
+
+/* v17.3.4: festive composition follows the expandable prize list. */
+.cw-cart-show .cw-festive-footer{margin:clamp(6px,1.5dvh,16px) auto 0;padding:0 8px 10px;gap:3px;flex:none;overflow:visible}
+.cw-cart-show .cw-winter-art{display:block;width:100%;height:clamp(42px,11dvh,104px);margin:0 auto 3px}
+.cw-cart-show .cw-garland{height:clamp(20px,4dvh,38px)}
+.cw-cart-show .cw-wheel-wrap{width:min(82vw,440px,max(90px,calc(100dvh - 410px)))}
+.cw-cart-show .cw-cart-rules[open]{flex:none;overflow:visible}
+.cw-cart-show .cw-cart-rules .cw-cart-legend{max-height:min(25dvh,160px);overflow-y:auto}
+@media(max-height:520px){.cw-cart-show .cw-wheel-wrap{width:min(70vw,max(90px,calc(100dvh - 325px)))}.cw-cart-show .cw-winter-art{height:38px}}

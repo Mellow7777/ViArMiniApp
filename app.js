@@ -8183,8 +8183,11 @@ function queueLoyaltyPreview() {
             const title = document.createElement('strong'); title.textContent = '🎄 '+q.name;
             const note = document.createElement('p'); note.textContent = 'Тестовий режим · '+formatMoney(q.total)+' / '+formatMoney(q.minimum)+' грн';
             const progress = document.createElement('progress'); progress.max = Math.max(1,q.minimum); progress.value = Math.min(q.total,progress.max); progress.style.cssText='width:100%;accent-color:#f1cb70';
-            const message = document.createElement('p'); message.textContent = q.eligible ? '✓ Умови виконано. Реальні обертання ще вимкнені.' : 'До обертання залишилось '+formatMoney(Math.max(0,q.minimum-q.total))+' грн';
+            const message = document.createElement('p'); message.textContent = q.eligible ? '✓ Умови виконано.' : 'До обертання залишилось '+formatMoney(Math.max(0,q.minimum-q.total))+' грн';
             card.replaceChildren(title,note,progress,message);
+            if(q.last) { const last=document.createElement('p'); last.textContent='Збережений результат: '+q.last.sectors[q.last.index].name; card.append(last); }
+            if(q.eligible || q.last) { const b=document.createElement('button'); b.type='button'; b.textContent=q.eligible?'🎁 Відкрити колесо':'Переглянути результат'; b.style.cssText='width:100%;padding:12px;border-radius:10px;border:0;background:#f1cb70;color:#382125'; b.onclick=()=>window.openLoyaltyCart?.(Number(shop.id)); card.append(b); }
+
         } catch(e) { if (queueLoyaltyPreview.controller === controller && !controller.signal.aborted) card.textContent='🎄 '+e.message+' · замовлення доступне'; else if (queueLoyaltyPreview.controller === controller && card.textContent.includes('перевірка умов')) card.textContent='🎄 Перевірка недоступна · замовлення доступне'; }
         finally {clearTimeout(timeout);}
     },350);

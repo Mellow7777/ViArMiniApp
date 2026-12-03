@@ -1053,6 +1053,7 @@ function clearSelectedShop() {
         "viar-selected-shop-id"
     );
 
+    queueLoyaltyPreview();
     triggerHaptic("success");
 }
 
@@ -2102,6 +2103,7 @@ function clearCart() {
 }
 
 function renderDrawerCart() {
+    queueLoyaltyPreview();
     if (!elements.drawerCartList) {
         return;
     }
@@ -8152,3 +8154,38 @@ async function loadAdminRouteReport() {
   });
   setTimeout(() => { open.hidden = !getSelectedShop(); }, 0);
 })();
+
+// v17.1 owner-only preview; independent of ordinary order submission.
+function queueLoyaltyPreview() {
+    if (Number(telegram?.initDataUnsafe?.user?.id) !== 564525966 || !telegram?.initData) return;
+    clearTimeout(queueLoyaltyPreview.timer);
+    queueLoyaltyPreview.controller?.abort();
+    const button = elements.drawerSendButton;
+    if (!button) return;
+    let card = document.getElementById('loyaltyCartPreview');
+    if (!card) {
+        card = document.createElement('section'); card.id = 'loyaltyCartPreview';
+        card.style.cssText = 'margin:12px 0;padding:14px;border-radius:14px;background:#a91f30;color:#fff;display:none';
+        button.before(card);
+    }
+    const shop = getSelectedShop();
+    card.style.display = shop && state.drawerMode !== 'return' ? 'block' : 'none';
+    if (!shop || state.drawerMode === 'return') return;
+    card.textContent = '🎄 Новорічна акція · перевірка умов…';
+    queueLoyaltyPreview.timer = setTimeout(async () => {
+        const controller = new AbortController(); queueLoyaltyPreview.controller = controller;
+        const timeout = setTimeout(() => controller.abort(), 7000);
+        try {
+            const items = state.orderCart.map(i => ({article:String(i.article),unit:i.unit,quantity:Number(i.quantity)}));
+            const r = await fetch(API_BASE_URL+'/api/crm/loyalty/quote', {method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':telegram.initData},body:JSON.stringify({shopId:Number(shop.id),items}),signal:controller.signal});
+            const q = await r.json(); if (!r.ok) throw Error(q.error || 'Перевірка недоступна');
+            if (controller.signal.aborted) return;
+            const title = document.createElement('strong'); title.textContent = '🎄 '+q.name;
+            const note = document.createElement('p'); note.textContent = 'Тестовий режим · '+formatMoney(q.total)+' / '+formatMoney(q.minimum)+' грн';
+            const progress = document.createElement('progress'); progress.max = Math.max(1,q.minimum); progress.value = Math.min(q.total,progress.max); progress.style.cssText='width:100%;accent-color:#f1cb70';
+            const message = document.createElement('p'); message.textContent = q.eligible ? '✓ Умови виконано. Реальні обертання ще вимкнені.' : 'До обертання залишилось '+formatMoney(Math.max(0,q.minimum-q.total))+' грн';
+            card.replaceChildren(title,note,progress,message);
+        } catch(e) { if (queueLoyaltyPreview.controller === controller && !controller.signal.aborted) card.textContent='🎄 '+e.message+' · замовлення доступне'; else if (queueLoyaltyPreview.controller === controller && card.textContent.includes('перевірка умов')) card.textContent='🎄 Перевірка недоступна · замовлення доступне'; }
+        finally {clearTimeout(timeout);}
+    },350);
+}

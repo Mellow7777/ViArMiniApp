@@ -537,7 +537,7 @@ async function loadProducts() {
         }));
 
         // DEV owner: same pricing source as the loyalty server.
-        if (Number(telegram?.initDataUnsafe?.user?.id) === 564525966 && telegram?.initData) {
+        if (telegram?.initData) {
             try {
                 const r = await fetch(API_BASE_URL+'/api/crm/loyalty/catalog-prices', {headers:{'X-Telegram-Init-Data':telegram.initData},cache:'no-store',signal:AbortSignal.timeout(7000)});
                 if (!r.ok) throw Error('HTTP '+r.status);
@@ -8168,7 +8168,7 @@ async function loadAdminRouteReport() {
 
 // v17.1 owner-only preview; independent of ordinary order submission.
 function queueLoyaltyPreview() {
-    if (Number(telegram?.initDataUnsafe?.user?.id) !== 564525966 || !telegram?.initData) return;
+    if (!telegram?.initData) return;
     clearTimeout(queueLoyaltyPreview.timer);
     queueLoyaltyPreview.controller?.abort();
     const button = elements.drawerSendButton;

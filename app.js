@@ -5251,12 +5251,7 @@ function createProfileTaskHtml(task) {
     const percent =
         Math.max(
             0,
-            Math.min(
-                100,
-                Number(
-                    task.progressPercent || 0
-                )
-            )
+            Number(task.progressPercent || 0)
         );
 
     const products =
@@ -5350,7 +5345,7 @@ function createProfileTaskHtml(task) {
                     ${formatHistoryQuantity(current)}
                     /
                     ${formatHistoryQuantity(target)}
-                    шт
+                    ${task.metric === "kg" ? "кг" : task.metric === "money" ? "грн" : "шт"}
                 </strong>
 
                 <span>
@@ -5361,7 +5356,7 @@ function createProfileTaskHtml(task) {
             <div class="profile-task-progress-bar">
                 <div
                     class="profile-task-progress-fill"
-                    style="width: ${percent}%"
+                    style="width: ${Math.min(100,percent)}%"
                 ></div>
             </div>
 
@@ -5373,7 +5368,7 @@ function createProfileTaskHtml(task) {
                             <strong>
                                 ${formatHistoryQuantity(
                                     remaining
-                                )} шт
+                                )} ${task.metric === "kg" ? "кг" : task.metric === "money" ? "грн" : "шт"}
                             </strong>
                         </div>
                     `

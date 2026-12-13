@@ -48,3 +48,6 @@
 @media(max-height:520px){.cw-cart-show .cw-wheel-wrap{width:min(70vw,max(90px,calc(100dvh - 325px)))}.cw-cart-show .cw-winter-art{height:38px}}
 
 .cw-choices{width:min(100%,440px);display:grid;gap:4px;flex:none}.cw-choices button{margin:0;padding:8px}.cw-choices button:disabled{opacity:.65}
+
+/* v17.4.1 */
+body:has(#cartDrawer.show) #floatingCartButton{display:none!important}

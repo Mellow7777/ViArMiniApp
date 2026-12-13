@@ -288,6 +288,7 @@ async function initializeApp() {
     loadPriorityProducts()
 ]);
     restoreSelectedShop();
+    recalculateCartPrices();
 
     renderCategories();
     renderProducts();
@@ -605,8 +606,7 @@ function getProductPrice(product) {
 }
 
 function recalculateCartPrices() {
-    const activeCart =
-        getActiveCart();
+    const activeCart = [...state.orderCart, ...state.returnCart];
 
     activeCart.forEach(item => {
         const product =
@@ -622,6 +622,7 @@ function recalculateCartPrices() {
 
         item.price =
             getProductPrice(product);
+        item.approximateWeightPerPiece = Number(product.approximateWeightPerPiece || 0);
     });
 
     saveCart();
@@ -8181,7 +8182,7 @@ function queueLoyaltyPreview() {
             const q = await r.json(); if (!r.ok) throw Error(q.error || 'Перевірка недоступна');
             if (controller.signal.aborted) return;
             const title = document.createElement('strong'); title.textContent = '🎄 '+q.name;
-            const note = document.createElement('p'); note.textContent = 'Тестовий режим · '+formatMoney(q.total)+' / '+formatMoney(q.minimum)+' грн';
+            const note = document.createElement('p'); note.textContent = 'DEV · '+q.used+'/'+q.allowed+' обертань · '+formatMoney(q.total)+' / '+formatMoney(q.minimum)+' грн';
             const progress = document.createElement('progress'); progress.max = Math.max(1,q.minimum); progress.value = Math.min(q.total,progress.max); progress.style.cssText='width:100%;accent-color:#f1cb70';
             const message = document.createElement('p'); message.textContent = q.eligible ? '✓ Умови виконано.' : 'До обертання залишилось '+formatMoney(Math.max(0,q.minimum-q.total))+' грн';
             card.replaceChildren(title,note,progress,message);

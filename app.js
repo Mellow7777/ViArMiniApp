@@ -288,6 +288,7 @@ async function initializeApp() {
     loadPriorityProducts()
 ]);
     restoreSelectedShop();
+    if(getSelectedShop()) recalculateCartPrices();
     recalculateCartPrices();
 
     renderCategories();
@@ -535,6 +536,15 @@ async function loadProducts() {
                 product.searchAliases || ""
         }));
 
+        // DEV owner: same pricing source as the loyalty server.
+        if (Number(telegram?.initDataUnsafe?.user?.id) === 564525966 && telegram?.initData) {
+            try {
+                const r = await fetch(API_BASE_URL+'/api/crm/loyalty/catalog-prices', {headers:{'X-Telegram-Init-Data':telegram.initData},cache:'no-store',signal:AbortSignal.timeout(7000)});
+                if (!r.ok) throw Error('HTTP '+r.status);
+                const prices = new Map((await r.json()).map(p=>[String(p.article),p]));
+                products.forEach(p=>{const q=prices.get(String(p.article));if(q) for(const k of ['price','wholesalePrice','smallWholesalePrice','approximateWeightPerPiece']) p[k]=Number(q[k]||0);});
+            } catch(e) { console.warn('DEV pricing sync failed',e); }
+        }
         console.log(
             `Загружено товаров: ${products.length}`
         );
@@ -8181,6 +8191,7 @@ function queueLoyaltyPreview() {
             const r = await fetch(API_BASE_URL+'/api/crm/loyalty/quote', {method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':telegram.initData},body:JSON.stringify({shopId:Number(shop.id),items}),signal:controller.signal});
             const q = await r.json(); if (!r.ok) throw Error(q.error || 'Перевірка недоступна');
             if (controller.signal.aborted) return;
+            if (Math.abs(q.total-calculateCartTotal())>0.009) { card.textContent='⚠ Ціни не збігаються: кошик '+formatMoney(calculateCartTotal())+' грн · сервер '+formatMoney(q.total)+' грн. Оновіть застосунок.'; return; }
             const title = document.createElement('strong'); title.textContent = '🎄 '+q.name;
             const note = document.createElement('p'); note.textContent = 'DEV · '+q.used+'/'+q.allowed+' обертань · '+formatMoney(q.total)+' / '+formatMoney(q.minimum)+' грн';
             const progress = document.createElement('progress'); progress.max = Math.max(1,q.minimum); progress.value = Math.min(q.total,progress.max); progress.style.cssText='width:100%;accent-color:#f1cb70';

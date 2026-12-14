@@ -42,3 +42,42 @@
 .team1801.team-ui-18251 .team-tabs button.selected { background:var(--tu-accent); color:#fff; }
 .team1801.team-ui-18251 .team-content { background:var(--tu-bg); }
 .team1801.team-ui-18251 .team-editor { background:var(--tu-card); }
+/* iOS intrinsic date controls and isolated scrolling. */
+.team1801,.team1801 *,.viar-personal-summary,.viar-personal-summary *{box-sizing:border-box;min-width:0}
+.team1801{width:100%;max-width:100%;overscroll-behavior:none;overflow:hidden;inset:0}
+.team1801 .team-controls,.team1801 .team-content{width:100%;max-width:100%;overflow-x:hidden}
+.team1801.team-ui-18251 input[type=month],.team1801.team-ui-18251 input[type=date],#profilePanel input[type=month],#profilePanel input[type=date]{display:block!important;box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;height:44px!important;min-height:44px!important;max-height:44px!important;padding:6px 10px!important;font-size:16px!important;margin-inline:0!important;-webkit-appearance:none;appearance:none}
+.team1801 input::-webkit-date-and-time-value,#profilePanel input::-webkit-date-and-time-value{text-align:left;margin:0;min-height:0}
+#profilePanel:not([hidden]){position:fixed;inset:0;width:100%;max-width:100%;overflow:hidden;overscroll-behavior:none;background:var(--tg-theme-bg-color,#f1f5fa);color:var(--tg-theme-text-color,#17334e)}
+#profilePanel .profile-page{display:flex;flex-direction:column;height:100%;min-height:0;padding:0;overflow:hidden;max-width:100%;box-sizing:border-box}
+#profilePanel .profile-topbar{position:relative;flex:none;background:var(--tg-theme-bg-color,#fff);color:var(--tg-theme-text-color,#17334e)}
+#profilePanel .profile-topbar-title{color:inherit}
+#profilePanel .profile-content{flex:1;min-height:0;min-width:0;max-width:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:14px 14px 100px}
+#profilePanel .profile-content *{min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
+#profilePanel .profile-period-card,#profilePanel .profile-period-month,#profilePanel .profile-period-custom{max-width:100%;min-width:0}
+body.profile-open .floating-cart-button,body:has(.team1801) .floating-cart-button{display:none!important}
+html:has(#profilePanel:not([hidden])),body:has(#profilePanel:not([hidden])),html:has(.team1801),body:has(.team1801){overflow:hidden!important;overscroll-behavior:none}
+.viar-personal-summary{margin:14px 0;color:var(--tg-theme-text-color,#17334e)}
+.viar-personal-summary h3{font-size:16px;margin:16px 0 10px}
+.viar-personal-summary article{background:var(--tg-theme-secondary-bg-color,#fff);border:1px solid #8295aa44;border-radius:16px;padding:14px;margin:8px 0;box-shadow:0 3px 12px #163a600b}
+.viar-personal-summary article strong{font-size:14px}.viar-personal-summary article h2{font-size:24px;margin:6px 0}.viar-personal-summary article p{font-size:13px;margin:6px 0;color:var(--tg-theme-hint-color,#52677d)}
+.viar-personal-summary .team-meter{margin:10px 0}.viar-personal-summary>button{width:100%;border:0;border-radius:12px;padding:13px;background:#285b91;color:white;font-weight:650}
+#profilePanel .viar-personal-link{display:block;width:100%;text-align:left;padding:14px;font-weight:650;color:var(--tg-theme-link-color,#285b91)}
+#profilePanel [hidden]{display:none!important}
+/* Work cabinet: compact, responsive, isolated from legacy profile cards. */
+#profilePanel .viar-workspace{--vw-card:#fff;--vw-text:#17334e;--vw-muted:#52677d;--vw-soft:#edf3fa;color:var(--vw-text);font-family:system-ui,sans-serif}
+@media(prefers-color-scheme:dark){#profilePanel .viar-workspace{--vw-card:#1e2d3e;--vw-text:#e7effa;--vw-muted:#a9bbcf;--vw-soft:#152232}}
+#profilePanel .viar-workspace article{background:var(--vw-card);color:var(--vw-text);margin:0;padding:14px;border-radius:16px;min-width:0}
+#profilePanel .viar-workspace p{color:var(--vw-muted);font-size:13px;line-height:1.45;margin:5px 0}
+#profilePanel .viar-workspace h2{font-size:23px;letter-spacing:-.5px;line-height:1.2;margin:8px 0}
+#profilePanel .viar-workspace .vw-hero{background:#214c80;color:white;padding:18px;border:0}
+#profilePanel .viar-workspace .vw-hero h2{font-size:32px;color:white}
+#profilePanel .viar-workspace .vw-hero p{color:#d2e5fc}
+#profilePanel .viar-workspace .vw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#profilePanel .viar-workspace .vw-grid article{padding:12px}
+#profilePanel .viar-workspace .vw-task{margin:0 0 10px}
+#profilePanel .viar-workspace .vw-goal{background:var(--vw-soft);padding:10px;border-radius:10px;margin-top:10px}
+#profilePanel .viar-workspace .vw-period{margin:0 0 10px}
+#profilePanel .viar-workspace .team-meter{height:6px;background:#8295aa44}
+#profilePanel .viar-workspace .team-meter div{background:#37b78d}
+#profilePanel .profile-content:has(.viar-workspace) .profile-user-card{border-radius:16px;padding:12px;max-width:100%;margin-bottom:8px}

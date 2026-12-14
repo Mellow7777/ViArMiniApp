@@ -7,7 +7,7 @@ let shops = [];
 let priorityProducts = [];
 
 const API_BASE_URL =
-    "https://api.via-r-order.com";
+    "https://dev-api.via-r-order.com";
 
 const ADMIN_TELEGRAM_IDS = [
     564525966,
@@ -721,58 +721,15 @@ function initializeAdminAccess() {
 
 async function loadShops() {
     try {
-        const response = await fetch(
-            `./shops.json?v=${Date.now()}`,
-            {
-                cache: "no-store"
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error(
-                `Ошибка загрузки shops.json: ${response.status}`
-            );
-        }
-
-        const loadedShops =
-            await response.json();
-
-        if (!Array.isArray(loadedShops)) {
-            throw new Error(
-                "shops.json должен содержать массив"
-            );
-        }
-
-        // Combine legacy GitHub shops with live SQLite-backed request shops.
-        // If the API is temporarily offline, keep the legacy catalog available.
-        let requestShops = [];
-        try {
-            const initData = window.Telegram?.WebApp?.initData || "";
-            if (initData) {
-                const apiResponse = await fetch(`${API_BASE_URL}/api/crm/shops/visible`, {
-                    cache: "no-store", headers: { "X-Telegram-Init-Data": initData }
-                });
-                if (!apiResponse.ok) throw new Error(`HTTP ${apiResponse.status}`);
-                requestShops = await apiResponse.json();
-                if (!Array.isArray(requestShops)) requestShops = [];
-            }
-        } catch (error) {
-            console.warn("Нові торгові точки тимчасово недоступні:", error);
-        }
-        // Apply admin changes to legacy shops without rewriting GitHub shops.json.
-        let effectiveLegacy = loadedShops;
-        try {
-            const initData = window.Telegram?.WebApp?.initData || "";
-            if (initData) {
-                const r = await fetch(`${API_BASE_URL}/api/crm/shops/legacy`, {
-                    cache: "no-store", headers: { "X-Telegram-Init-Data": initData }
-                });
-                if (r.ok) { const data = await r.json(); if (Array.isArray(data)) effectiveLegacy = data; }
-            }
-        } catch (error) { console.warn("Зміни точок тимчасово недоступні:", error); }
-        const shopMap = new Map(effectiveLegacy.map(shop => [Number(shop.id), shop]));
-        requestShops.forEach(shop => shopMap.set(Number(shop.id), shop));
-        shops = [...shopMap.values()];
+        const initData = window.Telegram?.WebApp?.initData || "";
+        if (!initData) throw new Error("Потрібна авторизація Telegram");
+        const response = await fetch(`${API_BASE_URL}/api/crm/shops/catalog`, {
+            cache: "no-store", headers: { "X-Telegram-Init-Data": initData }
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const catalog = await response.json();
+        if (!Array.isArray(catalog)) throw new Error("Некоректний довідник точок");
+        shops = catalog;
 
         console.log(
             `Загружено точек: ${shops.length}`
@@ -7717,7 +7674,7 @@ async function loadTodayRoute() {
             select.addEventListener("click", () => {
                 const shop = shops.find(s => Number(s.id) === Number(item.shopId));
                 if (!shop) {
-                    showToast("Точку не знайдено в shops.json", "error");
+                    showToast("Точку не знайдено в довіднику", "error");
                     return;
                 }
                 selectShop(shop);

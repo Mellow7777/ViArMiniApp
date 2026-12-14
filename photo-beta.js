@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const tg=window.Telegram?.WebApp;if(Number(tg?.initDataUnsafe?.user?.id)!==564525966||!tg.initData)return;
-const base='https://api.via-r-order.com/api/crm/photo-beta',headers={'X-Telegram-Init-Data':tg.initData};
+const base='https://dev-api.via-r-order.com/api/crm/photo-beta',headers={'X-Telegram-Init-Data':tg.initData};
 const menu=document.getElementById('crmMenu');if(!menu)return;
 const el=(tag,t='')=>{const x=document.createElement(tag);x.textContent=t;return x};
 const button=(t,fn)=>{const b=el('button',t);b.type='button';b.onclick=fn;return b};
@@ -9,7 +9,7 @@ const panel=el('section');panel.className='pb-panel';panel.hidden=true;const hea
 const adminGrid=document.querySelector('#adminHome .admin-home-grid');if(adminGrid)adminGrid.append(button('📸 Фото товарів · Beta',manage));
 let groupTitle="",items=[],group=[],slides=[],pos=0,seq=0,url=null,busy=false,verified=false;
 const pending=new Map();
-const dbp=()=>new Promise((resolve,reject)=>{const r=indexedDB.open('viar-photo-prod-564525966',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+const dbp=()=>new Promise((resolve,reject)=>{const r=indexedDB.open('viar-photo-dev-564525966',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
 async function store(mode,fn){const db=await dbp();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('data',mode),r=fn(tx.objectStore('data'));tx.oncomplete=()=>resolve(r.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}finally{db.close()}}
 const get=k=>store('readonly',s=>s.get(k));const put=(k,v)=>store('readwrite',s=>s.put(v,k));
 const key=s=>'photo:'+s.p.id+'/'+s.name;

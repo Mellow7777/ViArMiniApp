@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const api=async(path,body)=>{const r=await fetch(API_BASE_URL+'/api/team/'+path,{cache:'no-store',headers:{'X-Telegram-Init-Data':telegram.initData,'Content-Type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})});if(!r.ok)throw Error('API '+r.status);return r.headers.get('content-type')?.includes('json')?r.json():null;};
+const api=async(path,body)=>{const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),15000);try{const r=await fetch(API_BASE_URL+'/api/team/'+path,{signal:controller.signal,cache:'no-store',headers:{'X-Telegram-Init-Data':telegram.initData,'Content-Type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})});if(!r.ok)throw Error('API '+r.status);return r.headers.get('content-type')?.includes('json')?await r.json():null;}finally{clearTimeout(timeout);}};
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
 const input=(type,value)=>{const e=el('input');e.type=type;e.value=value;return e;};
 const btn=(text,fn)=>{const e=el('button',text);e.type='button';e.onclick=async()=>{e.disabled=true;try{await fn();}catch(err){alert(err.message);}finally{e.disabled=false;}};return e;};
@@ -24,12 +24,12 @@ await refresh();}catch(e){panel?.remove();throw e;}finally{opening=false;}}
 
 // Personal profile uses the same read-only plan/task endpoints as the team view.
 let profileGeneration=0;
-function enhanceProfile(root){
+function enhanceProfile(root,access){
  const identity=root.querySelector('.profile-user-card');
  if(!identity||root.querySelector('.viar-personal-summary'))return;
  const section=el('section');section.className='viar-personal-summary';section.append(el('p','Завантаження планів…'));identity.after(section);
  const generation=++profileGeneration;
- getAccess().then(async a=>{
+ Promise.resolve(access).then(async a=>{
  if(!section.isConnected||generation!==profileGeneration)return;
  if(!a?.planning){section.remove();return;}
  const oldPlan=root.querySelector('.profile-plan-card');if(oldPlan){oldPlan.hidden=true;const heading=oldPlan.previousElementSibling;if(heading?.classList.contains('profile-section-title'))heading.hidden=true;}
@@ -52,9 +52,22 @@ function enhanceProfile(root){
  section.append(el('h3','Мої завдання · '+current.filter(t=>t.status==='completed').length+'/'+current.length));
  if(!current.length)section.append(el('p','Немає завдань'));
  for(const t of current){const card=el('article');card.className='vw-task';const unit=t.metric==='kg'?'кг':t.metric==='money'?'грн':t.metric==='pcs'?'шт':'';const fact=Number(t.currentQuantity||0),target=Number(t.targetQuantity||0),remaining=Math.max(0,target-fact);const n=workdays(t.startDate&&t.startDate>today?t.startDate:today,t.dueDate||end);const done=t.status==='completed'||target>0&&fact>=target;card.append(el('strong',t.title),el('p',(done?'Виконано':t.dueDate&&t.dueDate<today?'Прострочено':'Активне')+' · До '+(t.dueDate||'—')));if(unit){card.append(el('h2',fmt(fact)+' / '+fmt(target)+' '+unit));progress(card,fact,target);const goal=el('div');goal.className='vw-goal';goal.append(el('strong','Залишилось: '+fmt(remaining)+' '+unit),el('p',pace(remaining,n,unit,t.metric==='pcs')));if(t.metric==='kg'&&remaining>0){for(const item of (t.products||[])){const product=(typeof products!=='undefined'?products:[]).find(x=>String(x.article)===String(item.article));const w=Number(product?.approximateWeightPerPiece??product?.approxWeightPerPiece);if(w>0&&Number.isFinite(w)){const label=(t.products.length>1?'Якщо лише ':'')+(item.productName||product.nameUa||item.article);goal.append(el('p',label+': ≈ '+Math.ceil(remaining/w)+' шт'+(n?' · ≈ '+Math.ceil(remaining/n/w)+' шт/день':'')));}}}card.append(goal);}section.append(card);}
- section.append(btn('Усі плани та завдання →',()=>open(false)));
- }catch(e){if(section.isConnected){section.replaceChildren(el('p','Не вдалося завантажити плани'),btn('Повторити',()=>{section.remove();enhanceProfile(root);}));}}
+ section.append(btn('Усі плани та завдання →',()=>open(false)),btn('Історія продажів →',()=>openLegacyProfile()));
+ }catch(e){if(section.isConnected){section.replaceChildren(el('p','Не вдалося завантажити плани'),btn('Повторити',()=>{section.remove();enhanceProfile(root,access);}));}}
  });
 }
-let accessPromise;function getAccess(){return accessPromise||(accessPromise=api('access').catch(()=>{accessPromise=null;return null;}));}function mount(){const root=document.getElementById('profileContent');if(root)enhanceProfile(root);const old=document.getElementById('profileTasksButton');if(old&&!document.getElementById('team1801Button')){const b=btn('📋 Мої плани та завдання',()=>open(false));b.id='team1801Button';b.className='profile-menu-item viar-personal-link';b.hidden=true;old.after(b);getAccess().then(a=>{b.hidden=!a?.planning;old.hidden=!!a?.planning;});}for(const [selector,id] of [['#crmHome .crm-home-links','teamHomeLink'],['#crmMenu','teamMenuLink']]){const root=document.querySelector(selector);if(root&&!document.getElementById(id)){const b=btn('👥 Управління командою →',()=>open(true));b.id=id;b.hidden=true;root.append(b);getAccess().then(a=>{if(a?.manager)b.hidden=false;});}}}new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});mount();
+
+let profileOpenSeq=0;
+window.viarOpenPersonalProfile=async function(){
+ const panel=document.getElementById('profilePanel'),root=document.getElementById('profileContent');if(!panel||!root)return;
+ const seq=++profileOpenSeq;panel.hidden=false;document.body.classList.add('profile-open');root.replaceChildren(el('p','Завантаження профілю…'));
+ try{
+ const access=await api('access');if(seq!==profileOpenSeq||panel.hidden)return;
+ if(!access.planning){await openLegacyProfile();return;}
+ const user=telegram?.initDataUnsafe?.user||{};const name=[user.first_name,user.last_name].filter(Boolean).join(' ')||'Торговий представник';
+ const identity=el('div');identity.className='profile-user-card';const avatar=el('div',name.charAt(0).toUpperCase());avatar.className='profile-avatar';const info=el('div');info.className='profile-user-info';const title=el('div',name);title.className='profile-user-name';info.append(title,el('small','Торговий представник'));identity.append(avatar,info);root.replaceChildren(identity);enhanceProfile(root,access);
+ }catch(e){if(seq!==profileOpenSeq||panel.hidden)return;root.replaceChildren(el('p','Не вдалося завантажити профіль: '+(e.name==='AbortError'?'час очікування вичерпано':e.message)),btn('Повторити',()=>window.viarOpenPersonalProfile()));}
+};
+
+let accessPromise;function getAccess(){return accessPromise||(accessPromise=api('access').catch(()=>{accessPromise=null;return null;}));}function mount(){const root=document.getElementById('profileContent');const old=document.getElementById('profileTasksButton');if(old&&!document.getElementById('team1801Button')){const b=btn('📋 Мої плани та завдання',()=>open(false));b.id='team1801Button';b.className='profile-menu-item viar-personal-link';b.hidden=true;old.after(b);getAccess().then(a=>{b.hidden=!a?.planning;old.hidden=!!a?.planning;});}for(const [selector,id] of [['#crmHome .crm-home-links','teamHomeLink'],['#crmMenu','teamMenuLink']]){const root=document.querySelector(selector);if(root&&!document.getElementById(id)){const b=btn('👥 Управління командою →',()=>open(true));b.id=id;b.hidden=true;root.append(b);getAccess().then(a=>{if(a?.manager)b.hidden=false;});}}}new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});mount();
 })();

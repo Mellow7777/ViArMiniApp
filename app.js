@@ -4517,11 +4517,14 @@ headers: {
 }
 
 async function loadMyProfile() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
         const response = await fetch(
             `${API_BASE_URL}/api/profile/me`,
             {
                 method: "GET",
+                signal: controller.signal,
 
                 headers: {
                     "X-Telegram-Init-Data":
@@ -4550,10 +4553,17 @@ async function loadMyProfile() {
         );
 
         return null;
-    }
+    } finally { clearTimeout(timeout); }
 }
 
 async function openProfile() {
+    if (typeof window.viarOpenPersonalProfile === "function") {
+        return window.viarOpenPersonalProfile();
+    }
+    return openLegacyProfile();
+}
+
+async function openLegacyProfile() {
     const panel =
         document.getElementById(
             "profilePanel"
@@ -4588,8 +4598,10 @@ async function openProfile() {
             <div class="profile-error">
                 Не вдалося завантажити профіль
             </div>
+            <button type="button" id="profileRetry">Повторити</button>
         `;
 
+        document.getElementById("profileRetry")?.addEventListener("click", openProfile);
         return;
     }
 

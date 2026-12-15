@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const tg=window.Telegram?.WebApp;
-if(!tg?.initData || Number(tg.initDataUnsafe?.user?.id)!==564525966)return;
+if(!tg?.initData)return;
 const menu=document.getElementById('crmMenu');
 if(!menu)return;
 const supported=()=>typeof tg.requestFullscreen==='function' && typeof tg.exitFullscreen==='function' && (typeof tg.isVersionAtLeast!=='function'||tg.isVersionAtLeast('8.0'));

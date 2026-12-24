@@ -62,7 +62,7 @@
         document.addEventListener('keydown', keyHandler);
         const header = build('header');
         const back = button('← Назад', close, 'returns-back');
-        header.append(back, build('h2', 'Повернення'), build('p', 'Журнал заявлених повернень · без підтвердження складом'));
+        header.append(back, build('h2', 'Повернення'), build('p', 'Заявлені повернення · з моменту запуску їх обліку, без підтвердження складом'));
         const filters = build('div', undefined, 'returns-filters');
         const days = select([['7','7 днів'],['30','30 днів'],['60','60 днів'],['90','90 днів'],['365','365 днів']], '30', 'Період');
         const reason = select([['','Усі причини'], ...names], '', 'Причина');
@@ -70,6 +70,8 @@
         search.type = 'search'; search.placeholder = 'Точка, товар, артикул, ТП'; search.maxLength = 160;
         search.setAttribute('aria-label', 'Пошук повернень');
         filters.append(days.label, reason.label, search);
+        const dimension = select([['','Журнал'],['rep','За торговими'],['shop','За точками'],['product','За товарами'],['reason','За причинами']], '', 'Перегляд');
+        filters.append(dimension.label);
         header.append(filters);
         const body = build('div', undefined, 'returns-body');
         const totals = build('div', undefined, 'returns-totals');
@@ -107,6 +109,14 @@
             if (r.comment) card.append(build('p', r.comment, 'returns-comment'));
             return card;
         }
+        function groupRow(r) {
+            const card=build('article',undefined,'returns-card returns-group');
+            card.append(build('h3',r.name||r.key),build('p',dimension.control.value==='product'?'Арт. '+r.key:
+                dimension.control.value==='shop'?'ID '+r.key:''),build('div',fmt(r.orderCount)+' заявок · '+fmt(r.lineCount)+' позицій','returns-date'));
+            const units=build('div',undefined,'returns-group-units');
+            units.append(stat('Кілограми',fmt(r.kg)+' кг'),stat('Штуки',fmt(r.pcs)+' шт'));
+            card.append(units);return card;
+        }
         async function load(pageOffset = 0) {
             controller?.abort();
             controller = new AbortController();
@@ -118,7 +128,7 @@
             try {
                 const params = new URLSearchParams({
                     days: days.control.value, reason: reason.control.value,
-                    search: search.value.trim(), offset: String(pageOffset)
+                    search: search.value.trim(), offset: String(pageOffset), group: dimension.control.value
                 });
                 const data = await api('/api/returns/history?' + params, request.signal);
                 if (seq !== revision || current !== panel) return;
@@ -129,10 +139,12 @@
                     stat('Кілограми', fmt(data.kg) + ' кг'),
                     stat('Штуки', fmt(data.pcs) + ' шт')
                 );
-                if (!data.rows.length) status.textContent = 'За цими фільтрами повернень немає.';
-                else status.textContent = 'Повернення від нових до старих';
-                list.replaceChildren(...data.rows.map(row));
-                pageLabel.textContent = data.rows.length ? (offset + 1) + '–' + (offset + data.rows.length) : '0';
+                const grouped=!!dimension.control.value;
+                const rows=grouped?(data.groups||[]):(data.rows||[]);
+                if (!rows.length) status.textContent = 'За цими фільтрами повернень немає.';
+                else status.textContent = grouped?'За кількістю позицій · заявлені повернення, не фінансові втрати.':'Повернення від нових до старих';
+                list.replaceChildren(...rows.map(grouped?groupRow:row));
+                pageLabel.textContent = rows.length ? (offset + 1) + '–' + (offset + rows.length)+(grouped?' / '+data.groupCount:'') : '0';
                 previous.disabled = offset === 0; next.disabled = !data.hasMore;
                 paging.hidden = offset === 0 && !data.hasMore;
                 body.scrollTop = 0;
@@ -145,6 +157,7 @@
         const filterChanged = () => { clearTimeout(searchTimer); load(0); };
         days.control.addEventListener('change', filterChanged);
         reason.control.addEventListener('change', filterChanged);
+        dimension.control.addEventListener('change',filterChanged);
         search.addEventListener('input', () => {
             clearTimeout(searchTimer);
             searchTimer = setTimeout(() => load(0), 280);

@@ -41,3 +41,6 @@ body.returns-open .floating-cart-button{display:none!important}
 .drawer-cart-item .return-reason-field{color:#c4d6ee}
 .drawer-cart-item .return-reason-select{background:#152840;color:#f1f5fa;border-color:#547494}
 .drawer-cart-item .return-reason-select.return-reason-missing{border-color:#e8a44c}
+.returns-group-units{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.returns-group p:empty{display:none}
+.returns-group .returns-stat{padding:9px}

@@ -966,6 +966,7 @@ recalculateCartPrices();
 renderProducts();
 
     document.getElementById("openShopCardButton")?.removeAttribute("hidden");
+    window.viarExpiryShopChanged?.(shop);
     triggerHaptic("success");
 }
 
@@ -1038,6 +1039,7 @@ function clearSelectedShop() {
     localStorage.removeItem(
         "viar-selected-shop-id"
     );
+    window.viarExpiryShopChanged?.(null);
 
     queueLoyaltyPreview();
     triggerHaptic("success");
@@ -7687,6 +7689,7 @@ async function loadTodayRoute() {
             card.className = "route-shop-card";
             card.dataset.status = String(item.status || "pending").toLowerCase();
             card.dataset.routeIndex = String(routeIndex);
+            card.dataset.shopId = String(item.shopId);
             card.dataset.search = normalizeRouteSearch([
                 item.name, item.address, item.shopId
             ].join(" "));
@@ -7791,6 +7794,7 @@ async function loadTodayRoute() {
         }
         sortRouteCards(panel);
         filterRouteCards(panel);
+        window.viarExpiryRouteBadges?.(panel);
     } catch (error) {
         panel.replaceChildren();
         const message = document.createElement("p");

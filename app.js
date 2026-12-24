@@ -7,7 +7,25 @@ let shops = [];
 let priorityProducts = [];
 
 const API_BASE_URL =
-    "https://api.via-r-order.com";
+    "https://dev-api.via-r-order.com";
+
+// Use stable codes shared with the server. A new return requires an explicit reason.
+const RETURN_REASON_OPTIONS = [
+    ["expired", "Прострочений термін"],
+    ["near_expiry", "Наближається завершення терміну"],
+    ["unsold", "Не реалізовано / надлишок"],
+    ["quality", "Проблема з якістю"],
+    ["damaged", "Пошкоджена упаковка"],
+    ["wrong_delivery", "Помилка замовлення / доставки"],
+    ["other", "Інша причина"]
+];
+function validReturnReason(value) {
+    return RETURN_REASON_OPTIONS.some(([code]) => code === value);
+}
+
+let viarOrderSending = false;
+let pendingReturnSubmission = null;
+
 
 const ADMIN_TELEGRAM_IDS = [
     564525966,
@@ -1828,6 +1846,33 @@ function formatMoney(value) {
     }).format(Number(value || 0));
 }
 
+function makeReturnReasonField(item) {
+    const label = document.createElement("label");
+    label.className = "return-reason-field";
+    const title = document.createElement("span");
+    title.textContent = "Причина повернення";
+    const select = document.createElement("select");
+    select.className = "return-reason-select";
+    select.dataset.cartKey = item.cartKey;
+    select.add(new Option("Оберіть причину", ""));
+    for (const [code, name] of RETURN_REASON_OPTIONS) select.add(new Option(name, code));
+    select.value = validReturnReason(item.returnReason) ? item.returnReason : "";
+    select.classList.toggle("return-reason-missing", !select.value);
+    select.addEventListener("change", () => {
+        item.returnReason = select.value;
+        saveCart();
+        // Both legacy and drawer carts render the same objects.
+        document.querySelectorAll(".return-reason-select").forEach(other => {
+            if (other.dataset.cartKey === String(item.cartKey)) {
+                other.value = select.value;
+                other.classList.toggle("return-reason-missing", !select.value);
+            }
+        });
+    });
+    label.append(title, select);
+    return label;
+}
+
 function renderCart() {
     const activeCart = getActiveCart();
 
@@ -1925,6 +1970,9 @@ function renderCart() {
             }
         );
 
+        if (state.activeMode === "return") {
+            cartItem.querySelector(".cart-item-info").append(makeReturnReasonField(item));
+        }
         elements.cartList.appendChild(
             cartItem
         );
@@ -2327,6 +2375,10 @@ function renderDrawerCart() {
                 )} грн
             </div>
         `;
+
+        if (state.drawerMode === "return") {
+            row.append(makeReturnReasonField(item));
+        }
 
                 const removeButton =
             row.querySelector(
@@ -6804,6 +6856,7 @@ function closeProductModal() {
 }
 
 async function sendOrder() {
+    if (viarOrderSending) return;
     const selectedShopIdElement =
     document.getElementById("selectedShopId");
 
@@ -6841,6 +6894,19 @@ const selectedShopId =
 
         triggerHaptic("error");
 
+        return;
+    }
+
+    if (state.returnCart.some(item => !validReturnReason(item.returnReason))) {
+        // Keep both baskets intact and navigate directly to the required fields.
+        document.querySelector('.drawer-mode-button[data-drawer-mode="return"]')?.click();
+        state.drawerMode = "return";
+        state.activeMode = "return";
+        openCartDrawer();
+        const missing = elements.drawerCartList?.querySelector(".return-reason-missing");
+        missing?.scrollIntoView({ block: "nearest" });
+        showToast("Оберіть причину для кожної позиції повернення", "error");
+        triggerHaptic("error");
         return;
     }
 
@@ -6950,9 +7016,10 @@ const selectedShopId =
             ),
 
         returnItems:
-            state.returnCart.map(
-                mapCartItem
-            ),
+            state.returnCart.map(item => ({
+                ...mapCartItem(item),
+                returnReason: item.returnReason
+            })),
 
         comment:
             document
@@ -6965,6 +7032,21 @@ const selectedShopId =
         createdAt:
             new Date().toISOString()
     };
+
+    // A retry of the same return basket uses the same OrderId, so SQLite
+    // cannot count it twice even if Telegram/network delivery was interrupted.
+    const retryKey = "viar-return-submit-v1831";
+    const isReturnSubmission = order.returnItems.length > 0;
+    if (isReturnSubmission) {
+        const { orderId: ignoredId, createdAt: ignoredDate, ...draft } = order;
+        const fingerprint = JSON.stringify(draft);
+        let previous = pendingReturnSubmission;
+        try { previous = JSON.parse(localStorage.getItem(retryKey)) || previous; } catch {}
+        if (previous?.fingerprint === fingerprint && previous.orderId) {
+            order.orderId = previous.orderId;
+        }
+        pendingReturnSubmission = { fingerprint, orderId: order.orderId };
+    }
 
     const json =
         JSON.stringify(order);
@@ -6989,6 +7071,10 @@ const selectedShopId =
         return;
     }
 
+    viarOrderSending = true;
+    if (isReturnSubmission) {
+        try { localStorage.setItem(retryKey, JSON.stringify(pendingReturnSubmission)); } catch {}
+    }
     try {
         const response =
             await fetch(
@@ -7031,6 +7117,10 @@ const selectedShopId =
             result
         );
 
+        if (isReturnSubmission) {
+            pendingReturnSubmission = null;
+            try { localStorage.removeItem(retryKey); } catch {}
+        }
         state.orderCart = [];
         state.returnCart = [];
 
@@ -7076,6 +7166,8 @@ const selectedShopId =
         triggerHaptic(
             "error"
         );
+    } finally {
+        viarOrderSending = false;
     }
 }
 

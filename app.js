@@ -24,7 +24,7 @@ function validReturnReason(value) {
 }
 
 let viarOrderSending = false;
-let pendingReturnSubmission = null;
+let pendingOrderSubmissions = {};
 
 
 const ADMIN_TELEGRAM_IDS = [
@@ -465,6 +465,7 @@ function openCartDrawer() {
     }
 
     renderDrawerCart();
+    window.viarExpiryRefreshCart?.();
 
     elements.cartDrawer.classList.add("show");
     document.body.style.overflow = "hidden";
@@ -2067,7 +2068,7 @@ function updateSummary() {
 
     if (elements.sendOrderButton) {
         elements.sendOrderButton.disabled =
-            nothingToSend;
+            viarOrderSending || nothingToSend;
     }
 
     if (elements.floatingCartButton) {
@@ -2108,6 +2109,11 @@ function clearCart() {
         state.orderCart = [];
     }
 
+    if(!state.orderCart.length&&!state.returnCart.length){
+        const comment=document.getElementById("drawerOrderComment");
+        if(comment)comment.value="";
+        try{localStorage.removeItem("viar-order-comment-v1833-"+(telegram?.initDataUnsafe?.user?.id??"unknown"));}catch{}
+    }
     saveCart();
     renderCart();
     renderProducts();
@@ -2627,8 +2633,9 @@ function renderDrawerCart() {
 
     if (elements.drawerSendButton) {
         elements.drawerSendButton.disabled =
-            state.orderCart.length === 0 &&
-            state.returnCart.length === 0;
+            viarOrderSending || (state.orderCart.length === 0 &&
+            state.returnCart.length === 0);
+        window.viarExpiryCartWarning?.();
     }
 }
 
@@ -3028,6 +3035,13 @@ setInvoiceForm(state.invoiceForm);
 const legacyOrderComment =
     document.getElementById("orderComment");
 
+const orderCommentKey="viar-order-comment-v1833-"+(telegram?.initDataUnsafe?.user?.id??"unknown");
+try {
+    if(drawerOrderComment && (state.orderCart.length||state.returnCart.length)) {
+        drawerOrderComment.value=localStorage.getItem(orderCommentKey)||"";
+        if(legacyOrderComment)legacyOrderComment.value=drawerOrderComment.value;
+    } else localStorage.removeItem(orderCommentKey);
+} catch {}
 drawerOrderComment?.addEventListener(
     "input",
     () => {
@@ -3035,6 +3049,7 @@ drawerOrderComment?.addEventListener(
             legacyOrderComment.value =
                 drawerOrderComment.value;
         }
+        try {localStorage.setItem(orderCommentKey,drawerOrderComment.value);}catch{}
     }
 );
 
@@ -6913,7 +6928,6 @@ const selectedShopId =
     }
 
     renderDrawerCart();
-    closeCartDrawer();
 
     const orderIsEmpty =
         state.orderCart.length === 0;
@@ -7035,21 +7049,23 @@ const selectedShopId =
             new Date().toISOString()
     };
 
-    // A retry of the same return basket uses the same OrderId, so SQLite
-    // cannot count it twice even if Telegram/network delivery was interrupted.
-    const retryKey = "viar-return-submit-v1831";
-    const isReturnSubmission = order.returnItems.length > 0;
-    if (isReturnSubmission) {
-        const { orderId: ignoredId, createdAt: ignoredDate, ...draft } = order;
-        const fingerprint = JSON.stringify(draft);
-        let previous = pendingReturnSubmission;
-        try { previous = JSON.parse(localStorage.getItem(retryKey)) || previous; } catch {}
-        if (previous?.fingerprint === fingerprint && previous.orderId) {
-            order.orderId = previous.orderId;
-        }
-        pendingReturnSubmission = { fingerprint, orderId: order.orderId };
+    // Persist the identity of each unconfirmed basket, for orders AND returns.
+    // The old return-only key is read for compatibility with a pending v18.3.1 return.
+    const retryKey = "viar-order-submit-v1833-" + (telegramUser?.id ?? "unknown");
+    const { orderId: ignoredId, createdAt: ignoredDate, ...draft } = order;
+    const lineKey = item => JSON.stringify([String(item.article || "#"+item.productId), item.unit, Number(item.quantity), item.returnReason || ""]);
+    const fingerprint = JSON.stringify([order.shop.id,order.invoiceForm,order.comment,
+        order.orderItems.map(lineKey).sort(),order.returnItems.map(lineKey).sort()]);
+    let saved = pendingOrderSubmissions;
+    try { saved = {...saved,...(JSON.parse(localStorage.getItem(retryKey)) || {})}; } catch {}
+    let previous = saved[fingerprint];
+    if (!previous && order.returnItems.length) {
+        try {
+            const legacy=JSON.parse(localStorage.getItem("viar-return-submit-v1831"));
+            if(legacy?.fingerprint===JSON.stringify(draft)) previous=legacy;
+        } catch {}
     }
-
+    if (previous?.orderId) order.orderId = previous.orderId;
     const json =
         JSON.stringify(order);
 
@@ -7074,15 +7090,31 @@ const selectedShopId =
     }
 
     viarOrderSending = true;
-    if (isReturnSubmission) {
-        try { localStorage.setItem(retryKey, JSON.stringify(pendingReturnSubmission)); } catch {}
-    }
+    if (elements.drawerSendButton) elements.drawerSendButton.disabled=true;
+    if (elements.sendOrderButton) elements.sendOrderButton.disabled=true;
+    const sendingOverlay=document.createElement("div");
+    sendingOverlay.className="viar-order-sending";
+    sendingOverlay.setAttribute("role","status");
+    sendingOverlay.textContent="Надсилання замовлення… Зачекайте.";
+    document.body.append(sendingOverlay);
+    const controller=new AbortController();
+    let timeout;
     try {
+        // Refresh if the cached physical checks are stale. A failed control read does not block a sale.
+        await window.viarExpiryRefreshForOrder?.(order);
+        if (window.viarExpiryConfirmOrder && !window.viarExpiryConfirmOrder(order)) return;
+        closeCartDrawer();
+        pendingOrderSubmissions = {...saved,[fingerprint]:{orderId:order.orderId}};
+        try {
+            localStorage.setItem(retryKey, JSON.stringify(pendingOrderSubmissions));
+            localStorage.setItem("viar-order-comment-v1833-"+(telegramUser?.id??"unknown"),order.comment);
+        } catch {}
+        timeout=setTimeout(()=>controller.abort(),35000);
         const response =
             await fetch(
                 `${API_BASE_URL}/api/orders`,
                 {
-                    method: "POST",
+                    method: "POST", signal:controller.signal,
 
                     headers: {
                         "Content-Type":
@@ -7107,7 +7139,7 @@ const selectedShopId =
             result = null;
         }
 
-        if (!response.ok) {
+        if (!response.ok || result?.success !== true) {
             throw new Error(
                 result?.message ||
                 `Ошибка API: ${response.status}`
@@ -7119,14 +7151,17 @@ const selectedShopId =
             result
         );
 
-        if (isReturnSubmission) {
-            pendingReturnSubmission = null;
-            try { localStorage.removeItem(retryKey); } catch {}
-        }
         state.orderCart = [];
         state.returnCart = [];
-
-        saveCart();
+        const cleared=saveCart();
+        if(cleared) {
+            delete pendingOrderSubmissions[fingerprint];
+            try {
+                localStorage.setItem(retryKey,JSON.stringify(pendingOrderSubmissions));
+                localStorage.removeItem("viar-order-comment-v1833-"+(telegramUser?.id??"unknown"));
+                if(order.returnItems.length) localStorage.removeItem("viar-return-submit-v1831");
+            } catch {}
+        }
 
         const drawerComment =
             document.getElementById(
@@ -7141,7 +7176,7 @@ const selectedShopId =
         renderProducts();
 
         showToast(
-            "Заказ отправлен",
+            result.duplicate ? "Замовлення вже було надіслано. Повтор не створено." : "Заказ отправлен",
             "success"
         );
 
@@ -7156,8 +7191,8 @@ const selectedShopId =
         );
 
         alert(
-            "Ошибка отправки заказа:\n\n" +
-            (error?.message || error)
+            "Немає підтвердження надсилання. Кошик збережено.\n№ "+order.orderId+"\n\n"+
+            (error?.name==="AbortError"?"Час очікування вичерпано. Повторіть з цього самого кошика.":(error?.message||error))
         );
 
         showToast(
@@ -7169,7 +7204,11 @@ const selectedShopId =
             "error"
         );
     } finally {
+        clearTimeout(timeout);
+        sendingOverlay.remove();
         viarOrderSending = false;
+        renderDrawerCart();
+        updateSummary();
     }
 }
 
@@ -7202,11 +7241,13 @@ function saveCart() {
             "viar-mini-app-carts-v2",
             JSON.stringify(cartData)
         );
+        return true;
     } catch (error) {
         console.warn(
             "Не удалось сохранить корзины:",
             error
         );
+        return false;
     }
 }
 

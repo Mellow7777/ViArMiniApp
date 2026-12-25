@@ -46,6 +46,7 @@
         ok: 'Немає позицій, що потребують уваги'
     };
     let access, accessPromise, panel, body, header, footer, prevFocus, seq = 0, screen = '', busy = false;
+    let dashboardDispose=null;
     let currentShopId, currentOverview = null, selectedShop = null, selectedRevision = 0, routeRevision = 0;
     const allowed = () => !!(access?.manager || access?.planning);
     const getAccess = () => accessPromise || (accessPromise = fetch(API_BASE_URL + '/api/team/access', {
@@ -58,6 +59,7 @@
     }
     function closePanel() {
         if (busy) return;
+        dashboardDispose?.();dashboardDispose=null;
         seq++; panel?.remove(); panel = body = header = footer = null;
         currentShopId = null; screen = ''; document.body.classList.remove('expiry-open');
         document.removeEventListener('keydown', escapeHandler);
@@ -76,8 +78,10 @@
         document.addEventListener('keydown',escapeHandler);
     }
     function startScreen(name,title,subtitle,back) {
+        dashboardDispose?.();dashboardDispose=null;
         ensurePanel();
         const id = ++seq; screen = name; currentShopId = null;
+        panel.classList.toggle('expiry-dashboard',name==='dashboard');
         panel.setAttribute('aria-label',title);
         const top = el('div',null,'expiry-heading');
         top.append(btn(back ? '← Назад' : '← Закрити',() => { if(!busy) (back || closePanel)(); },'expiry-back'),el('h2',title));
@@ -117,7 +121,7 @@
 
     async function openOverview() {
         if (busy) return;
-        const id = startScreen('overview','Контроль термінів',access?.manager ? 'Усі активні торгові точки' : 'Мій маршрут на сьогодні');
+        const id = startScreen('overview','Контроль термінів',access?.manager ? 'Усі активні торгові точки' : 'Мій маршрут на сьогодні',access?.manager?openDashboard:undefined);
         try {
             const data = await api('overview'); if (id !== seq) return;
             currentOverview = data;
@@ -158,7 +162,7 @@
         } catch (error) { errorScreen(id,error,openOverview); }
     }
 
-    async function openShop(id, back) {
+    async function openShop(id, back, focusArticle=null) {
         if (busy) return;
         const ticket=startScreen('shop','Перевірка залишків','Перевіряйте лише відібрані системою товари.',back);
         currentShopId = id;
@@ -167,15 +171,15 @@
             body.replaceChildren();
             const title=el('section',null,'expiry-shop-hero');
             title.append(el('h3',data.name),el('p',data.address),el('strong',countText(data)));
-            body.append(title,btn('Дії щодо залишків →',()=>openActions(id,()=>openShop(id,back)),'expiry-secondary'));
+            body.append(title,btn('Дії щодо залишків →',()=>openActions(id,()=>openShop(id,back,focusArticle)),'expiry-secondary'));
             if (data.state!=='ok') {
                 body.append(el('p',stateText[data.state]||'Немає даних','expiry-notice'));
-                if (data.state==='no_settings' && access?.manager) body.append(btn('Налаштувати терміни',()=>openSettings(()=>openShop(id,back)),'expiry-primary'));
+                if (data.state==='no_settings' && access?.manager) body.append(btn('Налаштувати терміни',()=>openSettings(()=>openShop(id,back,focusArticle)),'expiry-primary'));
             }
             if (!data.items?.length && data.state==='ok') {
                 body.append(el('p','Зараз немає товарів для перевірки за наявними даними. Нові поставки будуть відібрані при наближенні розрахункового терміну.','expiry-empty'));
             }
-            let openForm = null;
+            let openForm = null, focusCard = null;
             const submit = async (item,quantity,unit,expiryDate,button) => {
                 if (busy || ticket!==seq) return;
                 busy=true;button.disabled=true;
@@ -187,15 +191,16 @@
                     showNotice('Перевірку збережено');
                     busy=false;
                     refreshBadges(id);
-                    if (ticket===seq) await openShop(id,back);
+                    if (ticket===seq) await openShop(id,back,focusArticle);
                 } catch(error) {
                     busy=false;button.disabled=false;
                     showNotice(error.message,true);
-                    if (error.status===409 && ticket===seq) await openShop(id,back);
+                    if (error.status===409 && ticket===seq) await openShop(id,back,focusArticle);
                 } finally { busy=false; }
             };
             for (const item of data.items||[]) {
                 const card=el('article',null,'expiry-item');
+                if(item.article===focusArticle){focusCard=card;card.classList.add('expiry-focus');}
                 const top=el('div',null,'expiry-item-top');
                 const left=el('div'); left.append(el('h3',item.productName),el('p','Арт. '+item.article,'expiry-note'));
                 const urgent=item.daysLeft<=item.criticalDays;
@@ -250,7 +255,7 @@
                 actions.append(absent,present);card.append(actions,form);
                 if(item.confirmedRisk && item.observation?.quantity>0){
                     if(!item.needsCheck || date(item.observation.checkedAt)===date(new Date().toISOString()))
-                        card.append(btn('Запропонувати дію →',()=>openActionForm(id,item,()=>openShop(id,back)),'expiry-action-link'));
+                        card.append(btn('Запропонувати дію →',()=>openActionForm(id,item,()=>openShop(id,back,focusArticle)),'expiry-action-link'));
                     else card.append(el('p','Для нової пропозиції оновіть перевірку сьогодні.','expiry-note'));
                 }
                 body.append(card);
@@ -261,6 +266,7 @@
                 body.append(el('h3','Перевірено сьогодні'));
                 for(const x of completed){
                     const card=el('article',null,'expiry-item expiry-done');
+                    if(x.article===focusArticle){focusCard=card;card.classList.add('expiry-focus');}
                     const ob=x.observation;
                     card.append(el('strong',x.productName),badge(ob.quantity===0?'Товару немає':'Перевірено','green'),
                         el('p',ob.quantity===0?'Залишок 0':fmt(ob.quantity)+' '+ob.unit+' · до '+date(ob.expiryDate)));
@@ -268,12 +274,254 @@
                     body.append(card);
                 }
             }
+            if(focusCard)setTimeout(()=>{if(ticket===seq)focusCard.scrollIntoView?.({block:'start'});},0);
             if (data.items?.length) body.append(el('p','Якщо перевірити не вдалося, залиште позицію без підтвердження. Вона залишиться у списку.','expiry-note'));
-        } catch(error) { errorScreen(ticket,error,()=>openShop(id,back)); }
+        } catch(error) { errorScreen(ticket,error,()=>openShop(id,back,focusArticle)); }
     }
 
     const actionLabels={discount:'Знижка',transfer:'Переміщення',withdraw:'Вилучення / повернення'};
     const actionStatuses={proposed:'Очікує погодження',approved:'Погоджено',rejected:'Відхилено',done:'Виконання заявлено',cancelled:'Скасовано'};
+
+    // The manager works in one panel. Existing detail/settings/history screens are reused.
+    const defaultDashboard=()=>({view:'risk',riskMode:'all',actionMode:'all',rep:0,day:0,riskSearch:'',actionSearch:'',offset:0});
+    let dashboard=defaultDashboard();
+    function openExpiryEntry(){
+        if(busy)return;
+        if(access?.manager){dashboard=defaultDashboard();return openDashboard();}
+        return openOverview();
+    }
+    const weekNames=['Сьогодні','Понеділок','Вівторок','Середа','Четвер','П’ятниця'];
+    const dashModeLabels={all:'Усі',due:'Перевірити',confirmed:'Підтверджені',critical:'Критичні',proposed:'Очікують',approved:'Погоджені'};
+    function dashMetric(label,value,detail,tone,click){
+        const b=btn('',click,'expiry-dash-metric '+tone);
+        const top=el('span',label,'expiry-dash-label');
+        b.append(top,el('strong',fmt(value)),el('small',detail));
+        return b;
+    }
+    async function openDashboard(){
+        if(busy||!access?.manager)return;
+        const ticket=startScreen('dashboard','Контроль повернень','',undefined);
+        const heading=header.querySelector('.expiry-heading');
+        heading.classList.add('expiry-dash-heading');
+        const refresh=btn('↻ Оновити',()=>load(),'expiry-dash-refresh');heading.append(refresh);
+        const nav=el('div',null,'expiry-dash-nav');
+        const dateLine=el('p','Завантаження…','expiry-dash-date');
+        header.append(dateLine,nav);
+        const overview=el('section',null,'expiry-dash-overview');
+        const controls=el('section',null,'expiry-dash-controls');
+        const status=el('p','','expiry-dash-status');status.setAttribute('role','status');
+        const list=el('div',null,'expiry-dash-list');
+        const paging=el('div',null,'expiry-dash-paging');paging.hidden=true;
+        body.replaceChildren(overview,controls,status,list,paging);
+        let request=0,timer,repSelect=null,modeButtons=[],last=null,abort=null;
+        dashboardDispose=()=>{clearTimeout(timer);abort?.abort();};
+        const tabNames={risk:'Ризики',team:'Команда',actions:'Дії'};
+        const tabs={};
+        for(const key of ['risk','team','actions']){
+            const b=btn(tabNames[key],()=>switchView(key));b.dataset.mode=key;nav.append(b);tabs[key]=b;
+        }
+        const searchKey=()=>dashboard.view==='actions'?'actionSearch':'riskSearch';
+        const modeKey=()=>dashboard.view==='actions'?'actionMode':'riskMode';
+        const selectField=(label,options,value,change)=>{
+            const wrap=el('label',label),select=el('select');
+            for(const [v,name] of options){const o=el('option',name);o.value=String(v);select.append(o);}
+            select.value=String(value);select.onchange=()=>change(select.value);wrap.append(select);return {wrap,select};
+        };
+        const syncTabs=()=>{
+            for(const [key,b] of Object.entries(tabs)){
+                b.classList.toggle('active',dashboard.view===key);
+                b.setAttribute('aria-pressed',String(dashboard.view===key));
+            }
+        };
+        function switchView(view,mode){
+            if(busy||ticket!==seq)return;
+            dashboard.view=view;dashboard.offset=0;
+            if(mode)dashboard[modeKey()]=mode;
+            clearTimeout(timer);body.scrollTop=0;
+            overview.replaceChildren();syncTabs();buildControls();load();
+        }
+        function fillReps(reps){
+            if(!repSelect)return;
+            repSelect.replaceChildren();
+            const options=[[0,'Усі ТП та точки'],[-1,'Поза обраними маршрутами'],...(reps||[]).map(x=>[x.telegramId,x.name])];
+            if(!reps&&dashboard.rep>0)options.push([dashboard.rep,'Обраний ТП']);
+            for(const [id,name] of options){const o=el('option',name);o.value=String(id);repSelect.append(o);}
+            repSelect.value=String(dashboard.rep);
+            if(reps&&dashboard.rep>0&&!reps.some(x=>Number(x.telegramId)===dashboard.rep)){dashboard.rep=0;repSelect.value='0';return true;}
+            return false;
+        }
+        function syncModes(){
+            for(const b of modeButtons){
+                const current=dashboard[modeKey()]===b.dataset.mode;
+                b.classList.toggle('active',current);b.setAttribute('aria-pressed',String(current));
+            }
+        }
+        function buildControls(){
+            controls.replaceChildren();repSelect=null;modeButtons=[];
+            if(dashboard.view!=='actions'){
+                const row=el('div',null,'expiry-dash-filterrow');
+                const d=selectField('Маршрут',weekNames.map((n,i)=>[i,n]),dashboard.day,v=>{
+                    dashboard.day=Number(v);dashboard.offset=0;load();
+                });
+                row.append(d.wrap);
+                if(dashboard.view==='risk'){
+                    const p=selectField('Торговий',[[0,'Усі ТП та точки']],dashboard.rep,v=>{
+                        dashboard.rep=Number(v);dashboard.offset=0;load();
+                    });
+                    repSelect=p.select;row.append(p.wrap);fillReps(last?.team??null);
+                }else row.classList.add('one');
+                controls.append(row);
+                if(dashboard.view==='team')return;
+            }
+            const choices=dashboard.view==='risk'?['all','due','confirmed','critical']:['all','proposed','approved'];
+            const modes=el('div',null,'expiry-dash-filters '+(choices.length===3?'three':''));
+            for(const key of choices){
+                const b=btn(dashModeLabels[key],()=>{
+                    if(busy)return;
+                    dashboard[modeKey()]=key;dashboard.offset=0;syncModes();load();
+                });b.dataset.mode=key;modes.append(b);modeButtons.push(b);
+            }
+            controls.append(modes);syncModes();
+            const input=el('input');input.type='search';input.maxLength=160;input.placeholder=dashboard.view==='risk'?'Точка, адреса, товар або артикул':'Точка, товар, автор пропозиції';
+            input.setAttribute('aria-label',input.placeholder);input.value=dashboard[searchKey()];
+            input.oninput=()=>{
+                dashboard[searchKey()]=input.value;dashboard.offset=0;
+                clearTimeout(timer);timer=setTimeout(()=>{if(!busy&&ticket===seq)load();},350);
+            };controls.append(input);
+            if(dashboard.view==='risk'){
+                const tools=el('div',null,'expiry-dash-links');
+                tools.append(btn('Усі точки →',openOverview),btn('Налаштування →',()=>openSettings(openDashboard)));controls.append(tools);
+            }else controls.append(btn('Журнал усіх дій →',()=>openActions(null,openDashboard),'expiry-secondary'));
+        }
+        const globalRisk=mode=>{if(busy)return;dashboard.rep=0;dashboard.riskSearch='';switchView('risk',mode);};
+        const globalAction=mode=>{if(busy)return;dashboard.actionSearch='';switchView('actions',mode);};
+        function renderSummary(s){
+            overview.replaceChildren();
+            if(dashboard.view==='risk'){
+                const grid=el('div',null,'expiry-dash-metrics');
+                grid.append(dashMetric('Потрібно перевірити',s.duePositions,fmt(s.dueShops)+' точок','amber',()=>globalRisk('due')),
+                    dashMetric('Підтверджений ризик',s.confirmedPositions,fmt(s.confirmedShops)+' точок','red',()=>globalRisk('confirmed')),
+                    dashMetric('Критичні залишки',s.criticalConfirmed,fmt(s.expiredConfirmed)+' дата минула · '+fmt(s.expiresToday)+' сьогодні','critical',()=>globalRisk('critical')),
+                    dashMetric('Очікують рішення',s.pendingActions,fmt(s.approvedActions)+' вже погоджено','blue',()=>globalAction('proposed')));
+                const footer=el('div',null,'expiry-dash-substats');
+                footer.append(el('strong','Перевірено сьогодні: '+fmt(s.checkedToday)),el('span','По всіх точках'));
+                overview.append(grid,footer);
+                if(s.noSettings)overview.append(el('p','Терміни товарів ще не налаштовані.','expiry-notice'));
+                else if(s.unmapped||s.noHistory)overview.append(el('p',[s.unmapped?fmt(s.unmapped)+' без однозначного коду 1С':'',s.noHistory?fmt(s.noHistory)+' без історії контрольованих поставок':''].filter(Boolean).join(' · '),'expiry-note'));
+            }else if(dashboard.view==='actions'){
+                const grid=el('div',null,'expiry-dash-metrics');
+                grid.append(dashMetric('Очікують погодження',s.pendingActions,'Потрібне рішення','amber',()=>globalAction('proposed')),
+                    dashMetric('Погоджено',s.approvedActions,'Очікує виконання','blue',()=>globalAction('approved')));
+                overview.append(grid,el('p','Погодження не змінює ціни, залишки чи документи.','expiry-note'));
+            }else{
+                overview.append(el('p',dashboard.day===0?'Перевірки та відмітки сьогоднішнього маршруту.':'Плановий маршрут: показано поточні ризики, а не майбутнє виконання.','expiry-dash-team-note'));
+            }
+        }
+        function renderRisk(row){
+            const i=row.item,ob=i.observation;
+            const card=el('article',null,'expiry-dash-card '+(row.actualCritical?'critical':i.confirmedRisk?'confirmed':'estimate'));
+            const top=el('div',null,'expiry-dash-card-top'),info=el('div');
+            info.append(el('h3',i.productName),el('p',row.shopName+(row.address?' · '+row.address:''),'expiry-dash-shop'));
+            top.append(info,badge(row.actualCritical?'Критично':i.confirmedRisk?'Підтверджено':'Перевірити',row.actualCritical||i.confirmedRisk?'red':'amber'));card.append(top);
+            const meta=el('p','Арт. '+i.article+(row.repNames?.length?' · '+row.repNames.join(', '):' · Поза обраними маршрутами'),'expiry-note');card.append(meta);
+            if(i.confirmedRisk&&ob){
+                const actual=el('div',null,'expiry-dash-fact');
+                const left=el('div');left.append(el('strong',fmt(ob.quantity)+' '+ob.unit),el('small','Залишок при перевірці '+date(ob.checkedAt)));
+                const right=el('div');right.append(el('strong',date(ob.expiryDate)),el('small',daysText(i.actualDaysLeft)));
+                actual.append(left,right);card.append(actual);
+            }
+            if(i.estimatedExpiry)card.append(el('p','Розрахункова дата: '+date(i.estimatedExpiry)+' · не фактичний залишок','expiry-dash-estimate'));
+            const chips=el('div',null,'expiry-dash-chips');
+            if(i.needsCheck)chips.append(badge('Відкрита перевірка','amber'));
+            else if(row.checkedToday)chips.append(badge('Перевірено сьогодні','green'));
+            if(row.actionStatus)chips.append(badge(actionStatuses[row.actionStatus]||row.actionStatus,row.actionStatus==='proposed'?'amber':'green'));
+            if(chips.children.length)card.append(chips);
+            const buttons=el('div',null,'expiry-dash-card-buttons');
+            buttons.append(btn(i.needsCheck?'Перевірити':'Відкрити товар',()=>openShop(row.shopId,openDashboard,i.article),'expiry-primary'));
+            if(row.canPropose)buttons.append(btn('Запропонувати дію',()=>openActionForm(row.shopId,i,openDashboard,()=>{
+                dashboard.view='actions';dashboard.actionMode='proposed';dashboard.actionSearch='';dashboard.offset=0;return openDashboard();
+            }),'expiry-secondary'));
+            else if(row.actionId)buttons.append(btn('Дія на точці',()=>openActions(row.shopId,openDashboard),'expiry-secondary'));
+            card.append(buttons);return card;
+        }
+        function renderTeam(reps){
+            if(!reps.length){list.append(el('p','Немає активних торгових представників.','expiry-empty'));return;}
+            for(const r of reps){
+                const card=el('article',null,'expiry-dash-card expiry-dash-rep');
+                const top=el('div',null,'expiry-dash-card-top');
+                const info=el('div');info.append(el('h3',r.name),el('p',fmt(r.routeCount)+' точок · '+weekNames[dashboard.day],'expiry-note'));top.append(info);
+                if(dashboard.day===0&&r.visitedWithPending)top.append(badge('Є відкриті після відмітки','amber'));card.append(top);
+                const numbers=el('div',null,'expiry-dash-rep-stats');
+                for(const [label,value,tone] of [['Перевірити, поз.',r.due,'amber'],['Ризик, поз.',r.confirmed,'red'],[dashboard.day===0?'Перевірив сьогодні':'Точок перевірити',dashboard.day===0?r.checkedBy:(r.points||[]).filter(p=>p.dueCount>0).length,'blue']]){
+                    const box=el('div',null,tone);box.append(el('strong',fmt(value)),el('small',label));numbers.append(box);
+                }card.append(numbers);
+                if(dashboard.day===0&&r.visitedWithPending)card.append(el('p',fmt(r.visitedWithPending)+' точок мають відмітку маршруту та відкриті перевірки.','expiry-note'));
+                if(dashboard.day===0&&r.checkedToday>r.checkedBy)card.append(el('p','Іншими працівниками перевірено: '+fmt(r.checkedToday-r.checkedBy),'expiry-note'));
+                if(r.unmapped)card.append(el('p',fmt(r.unmapped)+' точок без доступного прив’язання до 1С.','expiry-notice'));
+                card.append(btn('Показати товари маршруту →',()=>{dashboard.rep=Number(r.telegramId);dashboard.riskSearch='';switchView('risk','all');},'expiry-primary'));
+                const points=(r.points||[]).slice().sort((a,b)=>Number(b.dueCount>0||b.confirmedCount>0)-Number(a.dueCount>0||a.confirmedCount>0)||b.dueCount-a.dueCount);
+                const pointsList=el('div',null,'expiry-dash-points');
+                let limit=8;
+                const render=()=>{
+                    pointsList.replaceChildren();
+                    for(const p of points.slice(0,limit)){
+                        const button=btn('',()=>openShop(p.shopId,openDashboard),'expiry-dash-point');
+                        const left=el('div');left.append(el('strong',p.name),el('small',countText(p)));
+                        if(dashboard.day===0&&p.visited)left.append(el('small','Є відмітка маршруту'));
+                        button.append(left,badge(p.dueCount?fmt(p.dueCount):p.confirmedCount?'Ризик':'›',p.dueCount?'amber':p.confirmedCount?'red':''));
+                        pointsList.append(button);
+                    }
+                    if(points.length>limit)pointsList.append(btn('Ще '+fmt(points.length-limit)+' точок',()=>{limit+=20;render();},'expiry-secondary'));
+                    if(!points.length)pointsList.append(el('p',dashboard.day===0?'На сьогодні маршруту немає. Оберіть день тижня.':'У плані на цей день немає точок.','expiry-empty'));
+                };render();card.append(pointsList);list.append(card);
+            }
+        }
+        function renderPaging(data){
+            paging.replaceChildren();paging.hidden=!(data.offset>0||data.hasMore);
+            const prev=btn('← Назад',()=>{dashboard.offset=Math.max(0,data.offset-data.pageSize);load();},'expiry-secondary');
+            const next=btn('Далі →',()=>{dashboard.offset=data.offset+data.pageSize;load();},'expiry-secondary');
+            prev.disabled=data.offset===0;next.disabled=!data.hasMore;
+            paging.append(prev,el('span',fmt(data.offset+1)+'–'+fmt(Math.min(data.offset+data.pageSize,data.count))+' / '+fmt(data.count)),next);
+        }
+        async function load(){
+            if(busy||ticket!==seq)return;
+            clearTimeout(timer);const id=++request;abort?.abort();abort=new AbortController();
+            const controller=abort,timeout=setTimeout(()=>controller.abort(),18000);
+            const view=dashboard.view,mode=view==='team'?'all':dashboard[modeKey()];
+            const params=new URLSearchParams({day:String(dashboard.day),view,mode,
+                rep:String(view==='risk'?dashboard.rep:0),search:view==='team'?'':dashboard[searchKey()].trim(),offset:String(dashboard.offset)});
+            refresh.disabled=true;list.replaceChildren();paging.hidden=true;status.textContent='Завантаження…';
+            try{
+                const r=await fetch(API_BASE_URL+'/api/expiry/dashboard?'+params.toString(),{cache:'no-store',signal:controller.signal,
+                    headers:{'X-Telegram-Init-Data':tg.initData}});
+                if(!r.ok){const err=await r.json().catch(()=>({}));throw new Error(err.message||(r.status===403?'Немає доступу':'Помилка API: '+r.status));}
+                const data=await r.json();
+                if(id!==request||ticket!==seq)return;
+                if(!data.summary||!Array.isArray(data.team))throw new Error('Невідповідна версія API. Оновіть сервер.');
+                last=data;dashboard.offset=data.offset||0;if(fillReps(data.team)){dashboard.offset=0;load();return;}
+                const s=data.summary,stamp=new Date(data.generatedAt);
+                const clock=Number.isNaN(+stamp)?'':new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit'}).format(stamp);
+                dateLine.textContent=date(data.date)+(clock?' · оновлено '+clock:'');
+                tabs.risk.textContent='Ризики';tabs.team.textContent='Команда';
+                const n=s.pendingActions+s.approvedActions;tabs.actions.textContent=n?'Дії · '+fmt(n):'Дії';
+                renderSummary(s);list.replaceChildren();
+                if(view==='team'){
+                    status.textContent='Торгові представники · '+fmt(data.team.length);renderTeam(data.team);
+                }else{
+                    status.textContent=fmt(data.count)+(view==='risk'?' позицій за фільтром':' активних дій за фільтром');
+                    const rows=view==='risk'?(data.riskRows||[]):(data.actionRows||[]);
+                    if(!rows.length)list.append(el('p',view==='risk'?'Немає позицій за цим фільтром.':'Немає активних дій за цим фільтром.','expiry-dash-empty'));
+                    for(const row of rows)list.append(view==='risk'?renderRisk(row):actionCard(row,ticket,load,()=>openShop(row.shopId,openDashboard,row.article)));
+                    renderPaging(data);
+                }
+            }catch(e){
+                if(id!==request||ticket!==seq)return;
+                overview.replaceChildren();status.textContent=e.name==='AbortError'?'Час очікування вичерпано':e.message;
+                list.replaceChildren(btn('Повторити',load,'expiry-primary'),btn('Відкрити попередній екран точок',openOverview,'expiry-secondary'));
+            }finally{clearTimeout(timeout);if(id===request&&ticket===seq)refresh.disabled=false;}
+        }
+        syncTabs();buildControls();await load();
+    }
 
     async function openTeam(){
         if(busy||!access?.manager)return;
@@ -312,6 +560,44 @@
         }catch(error){errorScreen(ticket,error,openTeam);}
     }
 
+    function actionCard(r,ticket,reload,openPoint){
+        const card=el('article',null,'expiry-item'),top=el('div',null,'expiry-item-top');
+        const left=el('div');left.append(el('h3',r.productName),el('p',r.shopName+' · арт. '+r.article,'expiry-note'));
+        top.append(left,badge(actionStatuses[r.status]||r.status,r.status==='proposed'?'amber':r.status==='approved'?'green':''));card.append(top);
+        card.append(el('strong',actionLabels[r.kind]+' · '+fmt(r.quantity)+' '+r.unit),
+            el('p','Найраніша дата з перевірки: '+date(r.expiryDate)));
+        if(r.kind==='discount')card.append(el('p','Запропоновано: −'+r.discountPercent+'%'));
+        if(r.kind==='transfer')card.append(el('p','Цільова точка: '+r.targetShopName));
+        if(r.note)card.append(el('p','Примітка: '+r.note));
+        card.append(el('p','Автор: '+(r.proposedByName||r.proposedBy)+' · '+date(r.proposedAt),'expiry-note'));
+        if(r.status!=='proposed')card.append(el('p','Оновив: '+(r.updatedByName||r.updatedBy)+' · '+date(r.updatedAt),'expiry-note'));
+        if(r.decisionNote)card.append(el('p','Коментар до рішення: '+r.decisionNote));
+        const canEdit=access.manager||r.canCancel||(r.status==='approved'&&r.canComplete);
+        if(canEdit&&['proposed','approved'].includes(r.status)){
+            const note=el('input');note.placeholder='Коментар до рішення (необов’язково)';note.maxLength=500;
+            const controls=el('div',null,'expiry-check-actions');
+            const decide=async(decision)=>{
+                if(busy||ticket!==seq)return;
+                if(!confirm(actionStatuses[decision]+': підтвердити?'))return;
+                busy=true;for(const b of controls.children)b.disabled=true;
+                try{
+                    await api('actions/'+r.id,'PUT',{expectedVersion:r.version,decision,note:note.value.trim()});
+                    showNotice(decision==='done'?'Збережено. Повторно перевірте залишок.':'Рішення збережено');
+                    busy=false;if(ticket===seq)await reload();
+                }catch(error){busy=false;for(const b of controls.children)b.disabled=false;showNotice(error.message,true);
+                    if(error.status===409&&ticket===seq)await reload();}
+                finally{busy=false;}
+            };
+            if(access.manager&&r.status==='proposed') controls.append(btn('Погодити',()=>decide('approved'),'expiry-primary'),btn('Відхилити',()=>decide('rejected')));
+            if(r.status==='approved'&&r.canComplete)controls.append(btn('Виконано',()=>decide('done'),'expiry-primary'));
+            if(r.canCancel)controls.append(btn('Скасувати',()=>decide('cancelled')));
+            card.append(note,controls);
+        }
+        if(r.status==='done')card.append(el('p','Потрібно повторно перевірити фактичний залишок.','expiry-note'));
+        if(openPoint)card.append(btn('Відкрити товар на точці →',openPoint,'expiry-secondary'));
+        return card;
+    }
+
     async function openActions(shopId,back){
         if(busy)return;
         const ticket=startScreen('actions',shopId?'Дії щодо залишків':access?.manager?'Погодження дій':'Дії на моїх точках',
@@ -331,42 +617,7 @@
                 const filtered=rows.filter(r=>(mode==='all'||mode==='open'&&['proposed','approved'].includes(r.status)||mode==='closed'&&!['proposed','approved'].includes(r.status))&&
                     (r.shopName+' '+r.article+' '+r.productName).toLowerCase().includes(term));
                 if(!filtered.length)list.append(el('p','Немає дій за цим фільтром.','expiry-empty'));
-                for(const r of filtered){
-                    const card=el('article',null,'expiry-item'),top=el('div',null,'expiry-item-top');
-                    const left=el('div');left.append(el('h3',r.productName),el('p',r.shopName+' · арт. '+r.article,'expiry-note'));
-                    top.append(left,badge(actionStatuses[r.status]||r.status,r.status==='proposed'?'amber':r.status==='approved'?'green':''));card.append(top);
-                    card.append(el('strong',actionLabels[r.kind]+' · '+fmt(r.quantity)+' '+r.unit),
-                        el('p','Найраніша дата з перевірки: '+date(r.expiryDate)));
-                    if(r.kind==='discount')card.append(el('p','Запропоновано: −'+r.discountPercent+'%'));
-                    if(r.kind==='transfer')card.append(el('p','Цільова точка: '+r.targetShopName));
-                    if(r.note)card.append(el('p','Примітка: '+r.note));
-                    card.append(el('p','Автор: '+(r.proposedByName||r.proposedBy)+' · '+date(r.proposedAt),'expiry-note'));
-                    if(r.status!=='proposed')card.append(el('p','Оновив: '+(r.updatedByName||r.updatedBy)+' · '+date(r.updatedAt),'expiry-note'));
-                    if(r.decisionNote)card.append(el('p','Коментар до рішення: '+r.decisionNote));
-                    const canEdit=access.manager||r.canCancel||(r.status==='approved'&&r.canComplete);
-                    if(canEdit&&['proposed','approved'].includes(r.status)){
-                        const note=el('input');note.placeholder='Коментар до рішення (необов’язково)';note.maxLength=500;
-                        const controls=el('div',null,'expiry-check-actions');
-                        const decide=async(decision)=>{
-                            if(busy||ticket!==seq)return;
-                            if(!confirm(actionStatuses[decision]+': підтвердити?'))return;
-                            busy=true;for(const b of controls.children)b.disabled=true;
-                            try{
-                                await api('actions/'+r.id,'PUT',{expectedVersion:r.version,decision,note:note.value.trim()});
-                                showNotice(decision==='done'?'Збережено. Повторно перевірте залишок.':'Рішення збережено');
-                                busy=false;if(ticket===seq)await openActions(shopId,back);
-                            }catch(error){busy=false;for(const b of controls.children)b.disabled=false;showNotice(error.message,true);
-                                if(error.status===409&&ticket===seq)await openActions(shopId,back);}
-                            finally{busy=false;}
-                        };
-                        if(access.manager&&r.status==='proposed') controls.append(btn('Погодити',()=>decide('approved'),'expiry-primary'),btn('Відхилити',()=>decide('rejected')));
-                        if(r.status==='approved'&&r.canComplete)controls.append(btn('Виконано',()=>decide('done'),'expiry-primary'));
-                        if(r.canCancel)controls.append(btn('Скасувати',()=>decide('cancelled')));
-                        card.append(note,controls);
-                    }
-                    if(r.status==='done')card.append(el('p','Потрібно повторно перевірити фактичний залишок.','expiry-note'));
-                    list.append(card);
-                }
+                for(const r of filtered)list.append(actionCard(r,ticket,()=>openActions(shopId,back)));
             };
             for(const [v,label] of [['open','Активні'],['closed','Завершені'],['all','Усі']]){
                 const b=btn(label,()=>{mode=v;render();});b.dataset.mode=v;modes.append(b);
@@ -375,7 +626,7 @@
         }catch(error){errorScreen(ticket,error,()=>openActions(shopId,back));}
     }
 
-    async function openActionForm(shopId,item,back){
+    async function openActionForm(shopId,item,back,savedCallback){
         if(busy||!item.observation)return;
         const ticket=startScreen('action-form','Запропонувати дію',item.productName,back);
         const ob=item.observation;
@@ -425,7 +676,7 @@
             try{
                 await api('shop/'+shopId+'/actions','POST',{article:item.article,expectedVersion:ob.version,kind:kind.value,quantity:n,
                     discountPercent:kind.value==='discount'?d:null,targetShopId:kind.value==='transfer'?t:null,note:note.value.trim()});
-                busy=false;showNotice('Пропозицію збережено');if(ticket===seq)await openActions(shopId,back);
+                busy=false;showNotice('Пропозицію збережено');if(ticket===seq)await (savedCallback?savedCallback():openActions(shopId,back));
             }catch(e){error.textContent=e.message;save.disabled=false;}
             finally{busy=false;}
         };
@@ -606,7 +857,7 @@
         if(!allowed())return;
         for(const [selector,id] of [['#crmHome .crm-home-links','expiryHomeLink'],['#crmMenu','expiryMenuLink']]){
             const root=document.querySelector(selector);
-            if(root&&!document.getElementById(id)){const b=btn('Контроль термінів →',openOverview);b.id=id;root.append(b);}
+            if(root&&!document.getElementById(id)){const b=btn('Контроль термінів →',openExpiryEntry);b.id=id;root.append(b);}
         }
         const adminGrid=document.querySelector('#adminHome .admin-home-grid');
         if(access.manager&&adminGrid&&!document.getElementById('expiryAdminLink')){

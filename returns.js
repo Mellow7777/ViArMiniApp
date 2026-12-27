@@ -63,6 +63,7 @@
         const header = build('header');
         const back = button('← Назад', close, 'returns-back');
         header.append(back, build('h2', 'Повернення'), build('p', 'Заявлені повернення · з моменту запуску їх обліку, без підтвердження складом'));
+        if(window.ViArHistory1C) header.append(button('Історія 1С →',()=>{close();window.ViArHistory1C.open();}));
         const filters = build('div', undefined, 'returns-filters');
         const days = select([['7','7 днів'],['30','30 днів'],['60','60 днів'],['90','90 днів'],['365','365 днів']], '30', 'Період');
         const reason = select([['','Усі причини'], ...names], '', 'Причина');

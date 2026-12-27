@@ -32,7 +32,7 @@
         const panel=el('section',undefined,'returns-panel history1c-panel');
         panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Історія 1С');panel.setAttribute('aria-modal','true');
         current=panel;
-        let owner=false,busy=false,preview=null,shopMap=new Map(),productMap=new Map(),suggestions=null;
+        let owner=false,busy=false,preview=null,shopMap=new Map(),productMap=new Map(),suggestions=null,excludedKeys=new Set();
         let reportOffset=0,reportRevision=0,searchTimer,closed=false;
         const previousFocus=document.activeElement;
         const header=el('header'),body=el('div',undefined,'returns-body history1c-body'),status=el('p','','history1c-status');
@@ -94,7 +94,10 @@
                     const meta=el('p',data.first?'Збережені документи: '+data.first+' — '+data.last:'Ще немає імпортованих документів.','history1c-muted');
                     const warning=el('p','Незіставлених рядків: '+fmt(t.unmapped)+' · дробові шт: '+fmt(t.fractional)+
                         ' · рядки поза надійною вибіркою: '+fmt(t.notTrusted)+'. Сума повернення відсутня у '+fmt(t.missingReturnAmounts)+' рядках.', 'history1c-note');
-                    summary.replaceChildren(meta,totals(t),warning,el('p','Відношення за період, не за партіями. Дробові шт не включено в підсумок цілих штук. Це звіт 1С, не підтвердження залишку.', 'history1c-muted'));
+                    const exclusionInfo=el('p','Виключено з вибірки: '+fmt(data.excludedRows)+' рядків.','history1c-muted');
+                    exclusionInfo.hidden=data.exclusionVersion!==1;
+                    if(owner&&data.exclusionVersion===1)exclusionInfo.append(btn('Виключені покупці',showExcluded,'history1c-excluded-link'));
+                    summary.replaceChildren(meta,totals(t),warning,exclusionInfo,el('p','Відношення за період, не за партіями. Дробові шт не включено в підсумок цілих штук. Це звіт 1С, не підтвердження залишку.', 'history1c-muted'));
                     const cards=(data.rows||[]).map(r=>{
                         const c=el('article',undefined,'returns-card'),u=r.totals;
                         c.append(el('h3',r.name),el('p',r.code?'Код / арт. '+r.code:'Не зіставлено однозначно'),
@@ -117,9 +120,46 @@
             search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>load(0),280);};
             load();
         }
+        function showExcluded(){
+            if(!owner||closed||busy)return;
+            reportRevision++;clearTimeout(searchTimer);preview=null;
+            title.textContent='Виключені покупці';description.textContent='Не враховуються в аналітиці 1С. Документи збережені.';
+            const tools=el('div',undefined,'history1c-card'),input=el('input');
+            input.type='search';input.placeholder='Знайти покупця';
+            const msg=el('p','Завантаження…','history1c-status'),list=el('div',undefined,'returns-list');
+            tools.append(btn('← До аналітики',()=>{if(!busy)showReport();}),input,msg);
+            body.replaceChildren(tools,list);body.scrollTop=0;
+            let rows=[],limit=40;
+            function draw(){
+                const term=norm(input.value),matches=rows.filter(x=>!term||norm(x.name).includes(term));
+                msg.textContent='Виключено: '+fmt(rows.length)+' · знайдено: '+fmt(matches.length);
+                list.replaceChildren(...matches.slice(0,limit).map(x=>{
+                    const c=el('article',undefined,'returns-card');
+                    const restore=btn('Повернути в аналітику',async()=>{
+                        if(busy)return;
+                        setBusy(true);restore.disabled=true;msg.textContent='Відновлюємо…';
+                        try{
+                            await api('/api/history1c/exclusions/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:x.key})});
+                            rows=rows.filter(r=>r.key!==x.key);draw();
+                            msg.textContent='Покупця повернуто в аналітику. Залишилось виключених: '+fmt(rows.length);
+                        }catch(e){msg.textContent=e.message;}
+                        finally{setBusy(false);restore.disabled=false;}
+                    });
+                    c.append(el('h3',x.name),el('p',fmt(x.lines)+' збережених рядків · всі періоди'),restore);
+                    return c;
+                }));
+                if(matches.length>limit)list.append(btn('Показати ще',()=>{if(!busy){limit+=40;draw();}}));
+                if(!matches.length)list.append(el('p','Немає покупців за фільтром.','history1c-muted'));
+            }
+            input.oninput=()=>{if(!busy){limit=40;draw();}};
+            setBusy(true);
+            api('/api/history1c/exclusions').then(data=>{if(!closed){rows=data.rows||[];draw();}})
+                .catch(e=>{if(!closed){msg.textContent=e.message;list.append(btn('Повторити',showExcluded));}})
+                .finally(()=>setBusy(false));
+        }
         function showImport(){
             if(!owner||closed)return;reportRevision++;clearTimeout(searchTimer);
-            preview=null;suggestions=null;shopMap.clear();productMap.clear();
+            preview=null;suggestions=null;excludedKeys.clear();shopMap.clear();productMap.clear();
             title.textContent='Імпорт історії 1С';description.textContent='Спочатку перегляд і зіставлення. Запис лише після підтвердження.';
             const box=el('div',undefined,'history1c-card');
             const file=el('input');file.type='file';file.accept='.xls,.xlsx';file.setAttribute('aria-label','Файл звіту 1С');
@@ -135,6 +175,8 @@
                     if(closed)return;preview=data;
                     shopMap=new Map(data.shops.map(x=>[x.id,x.selected]));
                     productMap=new Map(data.products.map(x=>[x.id,x.selected]));
+                    excludedKeys=new Set(data.shops.filter(x=>x.excluded).map(x=>x.exclusionKey));
+                    excludedView=false;
                     suggestions=window.ViArHistory1CMatch?.build(data)||{shops:new Map(),products:new Map(),limited:false};
                     mappingTab='shop';quickOnly=false;onlyMissing.checked=true;allowUnmapped.checked=false;mappingSearch.value='';mappingPage=0;showPreview();
                 }catch(e){status.textContent=e.message;}
@@ -145,7 +187,7 @@
                 file,start,status);
             body.replaceChildren(box);body.scrollTop=0;
         }
-        let mappingTab='shop',mappingPage=0,quickOnly=false;
+        let mappingTab='shop',mappingPage=0,quickOnly=false,excludedView=false;
         const mappingSearch=el('input'),onlyMissing=el('input'),allowUnmapped=el('input');
         mappingSearch.type='search';mappingSearch.placeholder='Знайти назву / артикул';
         onlyMissing.type=allowUnmapped.type='checkbox';
@@ -153,7 +195,7 @@
         function showPreview(){
             if(!preview||closed)return;
             const data=preview;
-            title.textContent='Перевірка імпорту';description.textContent=data.from+' — '+data.to+' · '+fmt(data.lines)+' рядків документів';
+            title.textContent='Перевірка імпорту';description.textContent=data.from+' — '+data.to+' · '+fmt(data.lines)+' рядків у файлі';
             const summary=el('div',undefined,'returns-totals');
             summary.append(stat('Рядки реалізацій',fmt(data.sales)),stat('Рядки повернень',fmt(data.returns)),
                 stat('Повтори',fmt(data.duplicate)),stat('Конфлікти в базі',fmt(data.conflicts)),
@@ -163,13 +205,13 @@
             const unitSummary=el('summary'),unitList=el('div',undefined,'history1c-unit-list');
             unitDetails.append(unitSummary,unitList);
             const mtabs=el('div',undefined,'history1c-nav');
-            const shopTab=btn('Покупці',()=>{if(!busy){mappingTab='shop';quickOnly=false;onlyMissing.checked=true;quickNotice.textContent='';mappingPage=0;draw();}});
-            const prodTab=btn('Товари',()=>{if(!busy){mappingTab='product';quickOnly=false;onlyMissing.checked=true;quickNotice.textContent='';mappingPage=0;draw();}});
+            const shopTab=btn('Покупці',()=>{if(!busy){mappingTab='shop';quickOnly=false;excludedView=false;onlyMissing.checked=true;quickNotice.textContent='';mappingPage=0;draw();}});
+            const prodTab=btn('Товари',()=>{if(!busy){mappingTab='product';quickOnly=false;excludedView=false;onlyMissing.checked=true;quickNotice.textContent='';mappingPage=0;draw();}});
             mtabs.append(shopTab,prodTab);
             const controls=el('div',undefined,'history1c-card history1c-map-controls');
             const counts=el('strong'),hints=el('p','','history1c-muted'),quickNotice=el('p','','history1c-ok');
             const quickFilter=btn('Точні пропозиції',()=>{
-                if(busy)return;quickOnly=!quickOnly;mappingPage=0;
+                if(busy)return;excludedView=false;quickOnly=!quickOnly;mappingPage=0;
                 if(quickOnly){onlyMissing.checked=false;mappingSearch.value='';}else{onlyMissing.checked=true;}
                 draw();
             });
@@ -178,12 +220,19 @@
                 const isShop=mappingTab==='shop',map=isShop?shopMap:productMap;
                 const items=batchItems(isShop);
                 for(const item of items)map.set(item.source.id,item.value);
-                quickOnly=true;onlyMissing.checked=false;mappingSearch.value='';mappingPage=0;
+                excludedView=false;quickOnly=true;onlyMissing.checked=false;mappingSearch.value='';mappingPage=0;
                 quickNotice.textContent='Вибрано '+items.length+' відповідностей. Перегляньте їх; запис лише після збереження.';
                 draw();
             },'history1c-primary');
             const quickActions=el('div',undefined,'history1c-quick-actions');quickActions.append(quickFilter,applyQuick);
-            controls.append(counts,mtabs,hints,quickActions,quickNotice,mappingSearch,checkLabel('Лише незiставлені',onlyMissing));
+            const exclusionToggle=btn('Виключені',()=>{
+                if(busy)return;mappingTab='shop';excludedView=!excludedView;quickOnly=false;
+                onlyMissing.checked=!excludedView;mappingSearch.value='';mappingPage=0;quickNotice.textContent='';draw();
+            });
+            const excludedSummary=el('p','','history1c-muted');
+            controls.append(counts,mtabs,excludedSummary,exclusionToggle,hints,quickActions,quickNotice,mappingSearch,checkLabel('Лише незiставлені',onlyMissing));
+            exclusionToggle.hidden=data.exclusionVersion!==1;excludedSummary.hidden=data.exclusionVersion!==1;
+            if(data.exclusionVersion!==1)controls.append(el('p','Щоб виключати покупців, оновіть сервер до версії 18.4.2.','history1c-note'));
             if(suggestions?.limited)controls.append(el('p','Для великого довідника частину автоматичних підказок вимкнено. Ручний пошук доступний.', 'history1c-note'));
             const list=el('div',undefined,'returns-list'),paging=el('div',undefined,'returns-paging');
             const pprev=btn('←',()=>{mappingPage=Math.max(0,mappingPage-1);draw();});
@@ -196,7 +245,8 @@
                 try{
                     const result=await api('/api/history1c/commit',{method:'POST',headers:{'Content-Type':'application/json'},
                         body:JSON.stringify({token:data.token,shops:Object.fromEntries(shopMap),products:Object.fromEntries(productMap),
-                            acceptUnmapped:allowUnmapped.checked})});
+                            acceptUnmapped:allowUnmapped.checked,
+                            ...(data.exclusionVersion===1?{exclusions:Object.fromEntries(data.shops.filter(x=>!!x.excluded!==isExcluded(x)).map(x=>[x.id,isExcluded(x)]))}:{})})});
                     if(closed)return;
                     preview=null;
                     const success=el('div',undefined,'history1c-card');
@@ -204,6 +254,7 @@
                         el('p','Нових рядків: '+fmt(result.added)+' · уточнено: '+fmt(result.resolved)+' · повторів: '+fmt(result.duplicate)),
                         el('p','Конфліктів (пропущено): '+fmt(result.conflict)+' · незiставлених: '+fmt(result.unresolved)+
                             ' · поза надійною вибіркою: '+fmt(result.notTrusted)),
+                        ...(data.exclusionVersion===1?[el('p','Виключені з аналітики: '+fmt(result.excludedRows)+' рядків цього файлу. Відновлення — в аналітиці 1С.')]:[]),
                         el('p','Робочі замовлення та залишки не змінено. Для уточнення зіставлення завантажте цей самий звіт ще раз.'),
                         btn('Відкрити аналітику',showReport,'history1c-primary'));
                     body.replaceChildren(success);title.textContent='Історія збережена';description.textContent=data.from+' — '+data.to;
@@ -214,8 +265,24 @@
                 commit,status,btn('Інший файл',()=>{if(!busy)showImport();}));
             status.textContent='';
             body.replaceChildren(summary,note,unitDetails,controls,list,paging,footer);
-            function missingShops(){return data.shops.filter(x=>!shopMap.get(x.id)).length;}
-            function missingProducts(){return data.products.filter(x=>!productMap.get(x.id)).length;}
+            function isExcluded(x){return data.exclusionVersion===1&&excludedKeys.has(x.exclusionKey);}
+            function excludedIds(){return new Set(data.shops.filter(isExcluded).map(x=>x.id));}
+            function productActive(x,ids){return !Array.isArray(x.shopIds)||x.shopIds.some(id=>!ids.has(id));}
+            function missingShops(){return data.shops.filter(x=>!isExcluded(x)&&!shopMap.get(x.id)).length;}
+            function missingProducts(){const ids=excludedIds();return data.products.filter(x=>productActive(x,ids)&&!productMap.get(x.id)).length;}
+            function exclusionPrompt(x){
+                if(busy||data.exclusionVersion!==1)return;
+                const oldTop=body.scrollTop,affected=data.shops.filter(s=>s.exclusionKey===x.exclusionKey);
+                const box=el('div',undefined,'history1c-card');
+                const cancel=()=>{showPreview();body.scrollTop=oldTop;};
+                box.append(el('h3','Виключити покупця?'),el('strong',x.name),
+                    el('p','Усі документи з цією назвою (включно з уже імпортованими та майбутніми) не враховуватимуться в аналітиці 1С. Дані залишаться в базі. CRM та замовлення не зміняться.','history1c-note'),
+                    el('p',fmt(affected.reduce((n,s)=>n+s.lines,0))+' рядків у цьому файлі'+(affected.length>1?' · '+affected.length+' групи з однаковою назвою. Усі будуть виключені.':'')+'.'),
+                    btn('Підтвердити виключення',()=>{
+                        if(busy)return;excludedKeys.add(x.exclusionKey);quickOnly=false;excludedView=false;onlyMissing.checked=true;mappingPage=0;showPreview();body.scrollTop=oldTop;
+                    },'history1c-exclude'),btn('Скасувати',cancel));
+                body.replaceChildren(box);body.scrollTop=0;
+            }
             const shopCatalogById=new Map(data.shopCatalog.map(x=>[x.id,x]));
             const productCatalogById=new Map(data.productCatalog.map(x=>[x.article,x]));
             const targetFor=(value,isShop)=>(isShop?shopCatalogById:productCatalogById).get(value);
@@ -224,7 +291,8 @@
             function batchItems(isShop){
                 const map=isShop?shopMap:productMap;
                 const occupied=isShop?new Set([...map.values()].filter(Boolean)):null;
-                return (isShop?data.shops:data.products).flatMap(source=>{
+                const ids=excludedIds();
+                return (isShop?data.shops.filter(x=>!isExcluded(x)):data.products.filter(x=>productActive(x,ids))).flatMap(source=>{
                     const value=entryFor(source,isShop)?.quick;
                     return !map.get(source.id)&&value&&targetFor(value,isShop)&&(!occupied||!occupied.has(value))?[{source,value}]:[];
                 });
@@ -263,7 +331,14 @@
             }
             function draw(){
                 const isShop=mappingTab==='shop',map=isShop?shopMap:productMap;
-                const all=isShop?data.shops:data.products;
+                const ids=excludedIds(),excluded=data.shops.filter(isExcluded);
+                const all=isShop?data.shops.filter(x=>isExcluded(x)===excludedView):data.products.filter(x=>productActive(x,ids));
+                excludedSummary.textContent='Виключено: '+excludedKeys.size+' назв · '+fmt(excluded.reduce((n,x)=>n+x.lines,0))+' рядків цього файлу. Зміни лише після збереження. Підсумки вище — весь файл до виключень.';
+                exclusionToggle.textContent=excludedView?'← До покупців':'Виключені ('+excludedKeys.size+')';
+                exclusionToggle.classList.toggle('history1c-selected',excludedView);
+                hints.hidden=quickActions.hidden=excludedView;
+                onlyMissing.disabled=excludedView;
+                if(excludedView)onlyMissing.checked=false;
                 counts.textContent='Не зіставлено: '+missingShops()+' покупців · '+missingProducts()+' товарів';
                 shopTab.classList.toggle('history1c-selected',isShop);prodTab.classList.toggle('history1c-selected',!isShop);
                 const batch=batchItems(isShop);
@@ -283,6 +358,11 @@
                 const pages=Math.max(1,Math.ceil(source.length/20));mappingPage=Math.min(mappingPage,pages-1);
                 list.replaceChildren(...source.slice(mappingPage*20,mappingPage*20+20).map(x=>{
                     const c=el('article',undefined,'returns-card');
+                    if(isShop&&excludedView){
+                        c.append(el('h3',x.name),el('p',fmt(x.lines)+' рядків · не враховується в аналітиці','history1c-note'),
+                            btn('Повернути в аналітику',()=>{if(!busy){excludedKeys.delete(x.exclusionKey);draw();}}));
+                        return c;
+                    }
                     const value=map.get(x.id),target=targetFor(value,isShop),entry=entryFor(x,isShop);
                     c.append(el('h3',x.name),el('p',fmt(x.lines)+' рядків'+(isShop?'':(' · '+(x.article||'без артикула')+' · '+x.unit))),
                         el('p',target?'→ '+targetLabel(target,isShop):'Не зіставлено',target?'history1c-ok':'history1c-note'));
@@ -299,7 +379,11 @@
                         }
                         c.append(suggestionsBox);
                     }
-                    c.append(btn(target?'Змінити':'Зіставити',()=>{if(!busy)choose(x,isShop);}));
+                    const actions=el('div',undefined,'history1c-quick-actions');
+                    actions.append(btn(target?'Змінити':'Зіставити',()=>{if(!busy)choose(x,isShop);}));
+                    if(isShop&&data.exclusionVersion===1&&!target)actions.append(btn('Виключити',()=>exclusionPrompt(x),'history1c-exclude'));
+                    else actions.classList.add('history1c-single-action');
+                    c.append(actions);
                     return c;
                 }));
                 if(!source.length)list.append(el('p','Немає записів за фільтром.','history1c-muted'));
@@ -322,7 +406,9 @@
                     for(const candidate of entry.candidates){const b=candidateButton(source,candidate,isShop,done);if(b)box.append(b);}
                     section.append(box);
                 }
-                section.append(find,btn('Залишити без зіставлення',()=>done(isShop?0:'')),matches);
+                section.append(find,btn('Залишити без зіставлення',()=>done(isShop?0:'')));
+                if(isShop&&data.exclusionVersion===1)section.append(btn('Виключити з аналітики',()=>exclusionPrompt(source),'history1c-exclude'));
+                section.append(matches);
                 body.replaceChildren(section);body.scrollTop=0;
                 function filter(){
                     const term=norm(find.value),matcher=window.ViArHistory1CMatch;

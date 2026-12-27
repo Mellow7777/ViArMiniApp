@@ -10,6 +10,8 @@
         const b=el('button',text,cls);b.type='button';b.addEventListener('click',fn);return b;
     };
     const fmt=n=>Number(n||0).toLocaleString('uk-UA',{maximumFractionDigits:3});
+    const money=n=>n===null||n===undefined?'—':Number(n).toLocaleString('uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2})+' грн';
+    const dateLabel=s=>String(s||'').split('-').reverse().join('.');
     const norm=s=>String(s||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('uk');
     const ratio=(r,s)=>s>0?Number(100*r/s).toLocaleString('uk-UA',{maximumFractionDigits:2})+'%':'—';
     async function api(path,options={}){
@@ -71,8 +73,9 @@
         from.type=to.type='date';search.type='search';search.maxLength=160;search.placeholder='Точка, товар, артикул';
         for(const [v,s] of [['shop','За точками'],['product','За товарами']]){const o=el('option',s);o.value=v;group.append(o);}
         function label(s,input){const l=el('label',undefined,'returns-filter');l.append(el('span',s),input);return l;}
-        function showReport(){
+        function showReport(initialOffset=0,initialScroll=0){
             if(closed)return;clearTimeout(searchTimer);reportOffset=0;reportRevision++;
+            if(!Number.isInteger(initialOffset))initialOffset=0;
             title.textContent='Історія 1С';description.textContent='Проведені документи 1С · окремо від заявок Mini App.';
             const filter=el('div',undefined,'returns-filters history1c-filter');
             filter.append(label('Від',from),label('До',to),label('Групування',group),search);
@@ -105,6 +108,11 @@
                             el('strong',ratio(u.returnKg,u.saleKg)+' кг — відношення за період'),
                             el('p','Цілі шт: '+fmt(u.salePcs)+' / '+fmt(u.returnPcs)+' · повернення: '+fmt(u.returnDocs)+' док.'));
                         if(u.notTrusted)c.append(el('p','Потребують уточнення: '+fmt(u.notTrusted)+' рядків','history1c-note'));
+                        if(data.detailVersion===1&&group.value==='shop')c.append(btn('Детальніше · повернення',()=>{
+                            if(busy)return;
+                            const oldOffset=reportOffset,oldScroll=body.scrollTop;
+                            showShopDetails(r,()=>showReport(oldOffset,oldScroll));
+                        },'history1c-primary history1c-detail-button'));
                         return c;
                     });
                     list.replaceChildren(...cards);
@@ -118,6 +126,128 @@
             }
             from.onchange=to.onchange=group.onchange=()=>load(0);
             search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>load(0),280);};
+            load(initialOffset).then(()=>{if(!closed&&summary.parentNode===body)body.scrollTop=initialScroll;});
+        }
+        function showShopDetails(shop,backToReport){
+            if(closed||busy)return;
+            clearTimeout(searchTimer);reportRevision++;
+            title.textContent='Документи 1С';
+            description.textContent=shop.name+(shop.code?' · код '+shop.code:' · не зіставлено');
+            const controls=el('div',undefined,'history1c-card history1c-detail-controls'),
+                dFrom=el('input'),dTo=el('input'),find=el('input');
+            dFrom.type=dTo.type='date';dFrom.value=from.value;dTo.value=to.value;
+            find.type='search';find.maxLength=160;find.placeholder='Номер накладної, товар, артикул';
+            const dates=el('div',undefined,'returns-filters');
+            dates.append(label('Від',dFrom),label('До',dTo));
+            let kind='return',view='document',offset=0,pageSize=60;
+            const kinds=el('div',undefined,'history1c-detail-switch'),
+                views=el('div',undefined,'history1c-detail-switch history1c-detail-switch-two');
+            const kindButtons=[['return','Повернення'],['sale','Реалізація'],['all','Усі']].map(([v,t])=>{
+                const b=btn(t,()=>{kind=v;load(0);});kinds.append(b);return [v,b];
+            });
+            const viewButtons=[['document','За документами'],['product','За товарами']].map(([v,t])=>{
+                const b=btn(t,()=>{view=v;load(0);});views.append(b);return [v,b];
+            });
+            const summary=el('div',undefined,'history1c-detail-summary'),
+                list=el('div',undefined,'history1c-detail-list'),
+                msg=el('p','','history1c-status'),paging=el('div',undefined,'returns-paging'),page=el('span');
+            msg.setAttribute('role','status');
+            const prev=btn('←',()=>{load(Math.max(0,offset-pageSize));body.scrollTop=0;});
+            const next=btn('→',()=>{load(offset+pageSize);body.scrollTop=0;});
+            paging.append(prev,page,next);paging.hidden=true;
+            controls.append(btn('← До списку покупців',()=>{clearTimeout(searchTimer);backToReport();}),dates,kinds,views,find);
+            body.replaceChildren(controls,summary,msg,list,paging);body.scrollTop=0;
+            function switches(){
+                for(const [v,b] of kindButtons){b.classList.toggle('history1c-selected',v===kind);b.setAttribute('aria-pressed',String(v===kind));}
+                for(const [v,b] of viewButtons){b.classList.toggle('history1c-selected',v===view);b.setAttribute('aria-pressed',String(v===view));}
+            }
+            function quantities(t,unit=null){
+                const out=[];
+                if(kind!=='sale'){
+                    if(!unit||unit==='кг')out.push('Повернено '+fmt(t.returnKg)+' кг');
+                    if(!unit||unit==='шт')out.push('Повернено '+fmt(t.returnPcs)+' шт');
+                }
+                if(kind!=='return'){
+                    if(!unit||unit==='кг')out.push('Реалізовано '+fmt(t.saleKg)+' кг');
+                    if(!unit||unit==='шт')out.push('Реалізовано '+fmt(t.salePcs)+' шт');
+                }
+                return out.join(' · ');
+            }
+            function renderSummary(data){
+                const t=data.summary,box=el('div',undefined,'returns-totals');
+                box.append(stat('Документи',fmt(Number(t.saleDocs)+Number(t.returnDocs))),stat('Позиції',fmt(t.lines)));
+                if(kind!=='sale')box.append(stat('Повернено, кг',fmt(t.returnKg)),stat('Повернено, шт (1С)',fmt(t.returnPcs)));
+                if(kind!=='return')box.append(stat('Реалізовано, кг',fmt(t.saleKg)),stat('Реалізовано, шт (1С)',fmt(t.salePcs)));
+                box.append(stat('Сума 1С (зі знаком)',money(t.amount)),stat('Без суми · рядків',fmt(t.missingAmounts)));
+                const labels=el('details',undefined,'history1c-card');
+                labels.append(el('summary','Назви покупця у звіті 1С · '+(data.moreLabels?'20+':(data.labels||[]).length)));
+                for(const name of data.labels||[])labels.append(el('p',name));
+                if(data.moreLabels)labels.append(el('p','Показано перші 20 назв. Назва кожного документа є в списку.','history1c-muted'));
+                const hint=el('p','Дані з імпортованого Excel, а не пряме підключення до 1С. Кількість та сума — як у файлі; повернення в документах зі знаком «−». Підсумки враховують вибрані дати, тип та пошук, виключені покупці не враховуються.','history1c-muted');
+                const children=[box,labels,hint];
+                if(!data.shopId)children.push(el('p','Покупець не зіставлений. Можливі різні точки з однаковою назвою в 1С; звіряйте номер документа.','history1c-note'));
+                if(t.fractional||t.unitMismatch||t.unmapped)children.push(el('p','Дробові шт: '+fmt(t.fractional)+' · розбіжності одиниць: '+fmt(t.unitMismatch)+' · незiставлені: '+fmt(t.unmapped)+'. Тут збережено вихідні кількості без перерахунку.','history1c-note'));
+                if(t.missingAmounts)children.push(el('p','Сума показана лише за рядками, де її вказано в Excel. Відсутня сума не означає нуль.','history1c-note'));
+                summary.replaceChildren(...children);
+            }
+            function renderDocuments(rows){
+                list.replaceChildren();
+                let previous='',card=null;
+                for(const r of rows){
+                    const key=JSON.stringify([r.date,r.kind,r.document,r.sourceShop]);
+                    if(key!==previous){
+                        previous=key;card=el('article',undefined,'returns-card history1c-document');
+                        const top=el('div',undefined,'history1c-document-head');
+                        top.append(el('span',r.kind==='return'?'Повернення':'Реалізація',r.kind==='return'?'history1c-return-badge':'history1c-sale-badge'),
+                            el('span',dateLabel(r.date),'history1c-muted'));
+                        card.append(top,el('h3','№ '+r.document),el('p',r.sourceShop,'history1c-source-label'));
+                        list.append(card);
+                    }
+                    const line=el('div',undefined,'history1c-document-line'),
+                        name=el('div',undefined,'history1c-document-name'),values=el('div',undefined,'history1c-document-values');
+                    name.append(el('strong',r.product),el('span','Арт. 1С: '+(r.sourceArticle||'—'),'history1c-muted'));
+                    if(r.mappedArticle&&r.mappedArticle!==r.sourceArticle)name.append(el('span','Арт. Mini App: '+r.mappedArticle,'history1c-muted'));
+                    values.append(el('strong',fmt(r.quantity)+' '+r.unit,r.kind==='return'?'history1c-return-value':'history1c-ok'),
+                        el('span',r.amount===null||r.amount===undefined?'Сума відсутня':money(r.amount),'history1c-muted'));
+                    line.append(name,values);
+                    const flags=[];
+                    if(r.fractional)flags.push('Дробові шт');
+                    if(r.unitMismatch)flags.push('Одиниця відрізняється');
+                    if(!r.mappedArticle)flags.push('Товар не зіставлено');
+                    if(flags.length)line.append(el('p',flags.join(' · '),'history1c-line-warning'));
+                    card.append(line);
+                }
+            }
+            function renderProducts(rows){
+                list.replaceChildren(...rows.map(r=>{
+                    const c=el('article',undefined,'returns-card history1c-document'),t=r.totals;
+                    c.append(el('h3',r.product),el('p','Арт. 1С: '+(r.sourceArticle||'—')+' · '+r.unit),
+                        el('strong',quantities(t,r.unit)),el('p',fmt(t.lines)+' позицій · '+fmt(Number(t.saleDocs)+Number(t.returnDocs))+' документів'),
+                        el('p','Сума 1С: '+money(t.amount)+(t.missingAmounts?' · без суми: '+fmt(t.missingAmounts):'')));
+                    if(t.fractional||t.unitMismatch||t.unmapped)c.append(el('p','Потребують уточнення: дробові шт '+fmt(t.fractional)+' · одиниці '+fmt(t.unitMismatch)+' · незiставлені '+fmt(t.unmapped),'history1c-note'));
+                    return c;
+                }));
+            }
+            async function load(start=0){
+                clearTimeout(searchTimer);
+                const seq=++reportRevision;
+                switches();msg.textContent='Завантаження…';summary.replaceChildren();list.replaceChildren();paging.hidden=true;prev.disabled=next.disabled=true;
+                try{
+                    const p=new URLSearchParams({key:shop.key,kind,view,search:find.value.trim(),offset:String(start)});
+                    if(dFrom.value)p.set('from',dFrom.value);if(dTo.value)p.set('to',dTo.value);
+                    const data=await api('/api/history1c/shop-details?'+p);
+                    if(closed||seq!==reportRevision)return;
+                    offset=data.offset;pageSize=data.pageSize;
+                    renderSummary(data);
+                    if(view==='document')renderDocuments(data.rows||[]);else renderProducts(data.rows||[]);
+                    const count=(data.rows||[]).length;
+                    msg.textContent=count?(view==='document'?'Позиції документів · документ може продовжуватися на наступній сторінці.':'Товари за вихідною назвою та одиницею 1С.'):'Немає документів за вибраними фільтрами.';
+                    paging.hidden=offset===0&&!data.hasMore;prev.disabled=offset===0;next.disabled=!data.hasMore;
+                    page.textContent=count?(offset+1)+'–'+(offset+count)+' / '+fmt(data.itemCount):'0';
+                }catch(e){if(!closed&&seq===reportRevision){msg.textContent=e.message;list.replaceChildren(btn('Повторити',()=>load(start)));}}
+            }
+            dFrom.onchange=dTo.onchange=()=>load(0);
+            find.oninput=()=>{clearTimeout(searchTimer);reportRevision++;searchTimer=setTimeout(()=>load(0),280);};
             load();
         }
         function showExcluded(){

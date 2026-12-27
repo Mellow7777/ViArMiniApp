@@ -31,3 +31,8 @@
 .history1c-panel .history1c-units summary{cursor:pointer;font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .history1c-panel [hidden]{display:none!important}
 @media(max-width:330px){.history1c-panel .history1c-quick-actions{grid-template-columns:1fr}}
+
+.history1c-panel .history1c-exclude{background:#fff3ef;border-color:#f0c7be;color:#a13d31}
+.history1c-panel .history1c-single-action{grid-template-columns:minmax(0,1fr)}
+.history1c-panel .history1c-excluded-link{display:block;width:100%;margin-top:8px;text-align:center}
+@media(prefers-color-scheme:dark){.history1c-panel .history1c-exclude{background:#52342e;border-color:#805247;color:#ffbfac}}

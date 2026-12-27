@@ -114,13 +114,16 @@
         if(h.returnRatio!==null&&h.returnRatio!==undefined)box.append(el('small','Повернення / реалізація за період: '+fmt(h.returnRatio)+'%'));
         box.append(el('small',date(h.from)+' — '+date(h.to)+' · завантажено звіти за '+fmt(h.coveredDays)+' із '+fmt(h.windowDays)+' днів'));
         if(h.invalidRows)box.append(el('small','Не враховано '+fmt(h.invalidRows)+' рядків через одиниці / дробові шт.'));
+        if(h.warningReason)box.append(el('strong','⚠ Проблемний товар на цій точці','expiry-warning-label'));
         if(repeat)box.append(el('small','Вищий пріоритет серед перевірок з однаковою терміновістю.'));
         box.append(el('small','Історія не підтверджує фактичний залишок або продаж покупцям магазину.'));
         return box;
     }
     function countText(data) {
-        if (data.state !== 'ok') return stateText[data.state] || 'Немає даних';
         const parts = [];
+        const warnings=data.returnWarningCount??data.returnWarnings?.length??0;
+        if(warnings)parts.push('Проблемні товари: '+fmt(warnings));
+        if(data.state!=='ok')return [...parts,stateText[data.state]||'Немає даних'].join(' · ');
         if (data.dueCount) parts.push('Перевірити: '+data.dueCount);
         if (data.confirmedCount) parts.push('Підтверджений ризик: '+data.confirmedCount);
         if (data.historyRepeatCount) parts.push('Повторні 1С: '+data.historyRepeatCount);
@@ -134,6 +137,7 @@
         const right = el('div',null,'expiry-shop-score');
         if (data.dueCount) right.append(badge(String(data.dueCount),data.criticalCount ? 'red' : 'amber'));
         if (data.confirmedCount) right.append(badge('Ризик '+data.confirmedCount,'red'));
+        if(data.returnWarningCount)right.append(badge('Повернення '+fmt(data.returnWarningCount),'amber'));
         right.append(el('span','›','expiry-arrow')); b.append(left,right); return b;
     }
 
@@ -150,12 +154,12 @@
                 stat('Підтверджений ризик',shops.reduce((a,s)=>a+s.confirmedCount,0),'red'),
                 stat('Перевірено сьогодні',shops.reduce((a,s)=>a+(s.checkedTodayCount||0),0)));
             const search = el('input'); search.type='search'; search.placeholder='Пошук торгової точки';
-            const filter = el('div',null,'expiry-tabs');
+            const filter = el('div',null,'expiry-tabs expiry-tabs-five');
             let mode = 'due', limit = 80;
             const list = el('div',null,'expiry-list');
             const render = () => {
                 const term = search.value.trim().toLowerCase();
-                const filtered = shops.filter(s => (mode==='all'||mode==='due'&&s.dueCount>0||mode==='risk'&&s.confirmedCount>0||mode==='checked'&&s.checkedTodayCount>0)
+                const filtered = shops.filter(s => (mode==='all'||mode==='due'&&(s.dueCount>0||s.returnWarningCount>0||s.confirmedCount>0)||mode==='risk'&&s.confirmedCount>0||mode==='checked'&&s.checkedTodayCount>0||mode==='warnings'&&s.returnWarningCount>0)
                     && (s.name+' '+s.address+' '+s.shopId).toLowerCase().includes(term));
                 list.replaceChildren();
                 if (!filtered.length) list.append(el('p',mode==='all'?'Немає точок за цим пошуком.':'Немає точок за цим фільтром.','expiry-empty'));
@@ -163,11 +167,13 @@
                 if (filtered.length>limit) list.append(btn('Показати ще',()=>{limit+=80;render();},'expiry-primary'));
                 for (const b of filter.children) b.classList.toggle('active',b.dataset.mode===mode);
             };
-            for (const [v,label] of [['due','Перевірити'],['risk','Ризик'],['checked','Перевірено'],['all','Усі точки']]) {
+            for (const [v,label] of [['due','Потрібна увага'],['risk','Ризик'],['warnings','Повернення'],['checked','Перевірено'],['all','Усі точки']]) {
                 const b=btn(label,()=>{mode=v;limit=80;render();}); b.dataset.mode=v; filter.append(b);
             }
             search.oninput = () => { limit=80;render(); };
             body.replaceChildren(totals);
+            const warningTotal=shops.reduce((n,s)=>n+(s.returnWarningCount||0),0);
+            if(warningTotal)body.append(btn('⚠ Проблемні товари на маршруті · '+fmt(warningTotal),()=>{mode='warnings';limit=80;render();},'expiry-warning-toggle'));
             const management=el('div',null,'expiry-management');
             if (data.manager) management.append(btn('Контроль команди →',openTeam,'expiry-primary'));
             management.append(btn(data.manager?'Погодження дій →':'Дії на моїх точках →',()=>openActions(null,openOverview),'expiry-primary'));
@@ -180,16 +186,58 @@
         } catch (error) { errorScreen(id,error,openOverview); }
     }
 
-    async function openShop(id, back, focusArticle=null) {
+    function warningCard(w,shopLabel=null){
+        const h=w.history1C;
+        const card=el('article',null,'expiry-return-alert');
+        const top=el('div',null,'expiry-return-alert-top');
+        const heading=el('div');heading.append(el('h3',w.productName),el('small','Арт. '+w.article));
+        top.append(heading,badge(h.warningReason==='volume'?'Великий обсяг':'Висока частка','red'));
+        card.append(top);
+        if(shopLabel)card.append(el('strong',shopLabel,'expiry-warning-shop'));
+        const grid=el('div',null,'expiry-return-alert-grid');
+        for(const [label,value] of [['Повернено',fmt(h.returned)+' '+h.unit],['Реалізовано',fmt(h.sold)+' '+h.unit],
+            ['Повернення / реалізація',h.returnRatio==null?'—':fmt(h.returnRatio)+'%'],['Документів повернення',fmt(h.returnDocs)]]){
+            const box=el('div');box.append(el('small',label),el('strong',value));grid.append(box);
+        }
+        card.append(grid,el('small','Звіти за '+fmt(h.coveredDays)+' із '+fmt(h.windowDays)+' днів · '+date(h.from)+' — '+date(h.to)));
+        if(h.invalidRows)card.append(el('small','Не враховано рядків з одиницями: '+fmt(h.invalidRows)));
+        card.append(el('p','Уточніть залишок та попит перед новою поставкою. За потреби зменште кількість.','expiry-return-advice'));
+        if(w.hasOpenCheck)card.append(badge('Є відкрита перевірка','amber'));
+        if(w.confirmedRisk)card.append(badge('Є підтверджений ризик','red'));
+        return card;
+    }
+    async function openShop(id, back, focusArticle=null, focusWarning=false) {
         if (busy) return;
-        const ticket=startScreen('shop','Перевірка залишків','Перевіряйте лише відібрані системою товари.',back);
+        const ticket=startScreen('shop','Контроль точки','Перевірки термінів та проблемні товари.',back);
         currentShopId = id;
         try {
             const data=await api('shop/'+id); if (ticket!==seq) return;
             body.replaceChildren();
             const title=el('section',null,'expiry-shop-hero');
             title.append(el('h3',data.name),el('p',data.address),el('strong',countText(data)));
-            body.append(title,btn('Дії щодо залишків →',()=>openActions(id,()=>openShop(id,back,focusArticle)),'expiry-secondary'));
+            body.append(title,btn('Дії щодо залишків →',()=>openActions(id,()=>openShop(id,back,focusArticle,focusWarning)),'expiry-secondary'));
+            const warnings=data.returnWarnings||[];
+            let warningTarget=null;
+            if(warnings.length){
+                const section=el('section',null,'expiry-warning-section');
+                const list=el('div',null,'expiry-warning-shop-list');
+                const showFocused=!!focusArticle&&(focusWarning||!data.items?.some(x=>x.article===focusArticle));
+                list.hidden=!showFocused;
+                const toggle=btn('⚠ Проблемні товари · '+fmt(warnings.length)+(list.hidden?' ▾':' ▴'),()=>{
+                    list.hidden=!list.hidden;toggle.textContent='⚠ Проблемні товари · '+fmt(warnings.length)+(list.hidden?' ▾':' ▴');
+                    toggle.setAttribute('aria-expanded',String(!list.hidden));
+                },'expiry-warning-toggle');toggle.setAttribute('aria-expanded',String(!list.hidden));
+                const ordered=warnings.slice().sort((a,b)=>Number(b.article===focusArticle)-Number(a.article===focusArticle));
+                let limit=5;
+                const render=()=>{
+                    list.replaceChildren();
+                    for(const w of ordered.slice(0,limit)){
+                        const card=warningCard(w);if(showFocused&&w.article===focusArticle){warningTarget=card;card.classList.add('expiry-focus');}
+                        list.append(card);
+                    }
+                    if(ordered.length>limit)list.append(btn('Показати ще',()=>{limit+=10;render();},'expiry-secondary'));
+                };render();section.append(toggle,list);body.append(section);
+            }
             if (data.state!=='ok') {
                 body.append(el('p',stateText[data.state]||'Немає даних','expiry-notice'));
                 if (data.state==='no_settings' && access?.manager) body.append(btn('Налаштувати терміни',()=>openSettings(()=>openShop(id,back,focusArticle)),'expiry-primary'));
@@ -293,7 +341,8 @@
                     body.append(card);
                 }
             }
-            if(focusCard)setTimeout(()=>{if(ticket===seq)focusCard.scrollIntoView?.({block:'start'});},0);
+            const target=focusWarning?warningTarget??focusCard:focusCard??warningTarget;
+            if(target)setTimeout(()=>{if(ticket===seq)target.scrollIntoView?.({block:'start'});},0);
             if (data.items?.length) body.append(el('p','Статистика 1С допомагає визначити черговість. Відсутність повернень не скасовує перевірку. Якщо перевірити не вдалося, залиште позицію без підтвердження.','expiry-note'));
         } catch(error) { errorScreen(ticket,error,()=>openShop(id,back,focusArticle)); }
     }
@@ -302,7 +351,7 @@
     const actionStatuses={proposed:'Очікує погодження',approved:'Погоджено',rejected:'Відхилено',done:'Виконання заявлено',cancelled:'Скасовано'};
 
     // The manager works in one panel. Existing detail/settings/history screens are reused.
-    const defaultDashboard=()=>({view:'risk',riskMode:'all',actionMode:'all',rep:0,day:0,riskSearch:'',actionSearch:'',offset:0});
+    const defaultDashboard=()=>({view:'risk',riskMode:'all',actionMode:'all',rep:0,day:0,riskSearch:'',warningSearch:'',actionSearch:'',offset:0,showRoute:false});
     let dashboard=defaultDashboard();
     function openExpiryEntry(){
         if(busy)return;
@@ -334,12 +383,12 @@
         body.replaceChildren(overview,controls,status,list,paging);
         let request=0,timer,repSelect=null,modeButtons=[],last=null,abort=null;
         dashboardDispose=()=>{clearTimeout(timer);abort?.abort();};
-        const tabNames={risk:'Ризики',team:'Команда',actions:'Дії'};
+        const tabNames={risk:'Перевірки',warnings:'Проблемні товари',team:'Команда',actions:'Дії'};
         const tabs={};
-        for(const key of ['risk','team','actions']){
+        for(const key of ['risk','warnings','team','actions']){
             const b=btn(tabNames[key],()=>switchView(key));b.dataset.mode=key;nav.append(b);tabs[key]=b;
         }
-        const searchKey=()=>dashboard.view==='actions'?'actionSearch':'riskSearch';
+        const searchKey=()=>dashboard.view==='actions'?'actionSearch':dashboard.view==='warnings'?'warningSearch':'riskSearch';
         const modeKey=()=>dashboard.view==='actions'?'actionMode':'riskMode';
         const selectField=(label,options,value,change)=>{
             const wrap=el('label',label),select=el('select');
@@ -377,7 +426,7 @@
         }
         function buildControls(){
             controls.replaceChildren();repSelect=null;modeButtons=[];
-            if(dashboard.view!=='actions'){
+            if(dashboard.view==='risk'||dashboard.view==='team'){
                 const row=el('div',null,'expiry-dash-filterrow');
                 const d=selectField('Маршрут',weekNames.map((n,i)=>[i,n]),dashboard.day,v=>{
                     dashboard.day=Number(v);dashboard.offset=0;load();
@@ -389,10 +438,17 @@
                     });
                     repSelect=p.select;row.append(p.wrap);fillReps(last?.team??null);
                 }else row.classList.add('one');
+                if(dashboard.view==='risk'){
+                    row.hidden=!dashboard.showRoute&&!dashboard.rep&&!dashboard.day;
+                    const toggle=btn('Маршрут і торговий '+(row.hidden?'▾':'▴'),()=>{
+                        row.hidden=!row.hidden;dashboard.showRoute=!row.hidden;toggle.textContent='Маршрут і торговий '+(row.hidden?'▾':'▴');
+                        toggle.setAttribute('aria-expanded',String(!row.hidden));
+                    },'expiry-route-filter-toggle');toggle.setAttribute('aria-expanded',String(!row.hidden));controls.append(toggle);
+                }
                 controls.append(row);
                 if(dashboard.view==='team')return;
             }
-            const choices=dashboard.view==='risk'?['all','due','confirmed','critical','history1c']:['all','proposed','approved'];
+            const choices=dashboard.view==='risk'?['all','due','confirmed','critical','history1c']:dashboard.view==='actions'?['all','proposed','approved']:[];
             const modes=el('div',null,'expiry-dash-filters '+(choices.length===3?'three':choices.length===5?'history-five':''));
             for(const key of choices){
                 const b=btn(dashModeLabels[key],()=>{
@@ -400,8 +456,8 @@
                     dashboard[modeKey()]=key;dashboard.offset=0;syncModes();load();
                 });b.dataset.mode=key;modes.append(b);modeButtons.push(b);
             }
-            controls.append(modes);syncModes();
-            const input=el('input');input.type='search';input.maxLength=160;input.placeholder=dashboard.view==='risk'?'Точка, адреса, товар або артикул':'Точка, товар, автор пропозиції';
+            if(choices.length){controls.append(modes);syncModes();}
+            const input=el('input');input.type='search';input.maxLength=160;input.placeholder=dashboard.view==='actions'?'Точка, товар, автор пропозиції':'Точка, адреса, товар або артикул';
             input.setAttribute('aria-label',input.placeholder);input.value=dashboard[searchKey()];
             input.oninput=()=>{
                 dashboard[searchKey()]=input.value;dashboard.offset=0;
@@ -410,27 +466,35 @@
             if(dashboard.view==='risk'){
                 const tools=el('div',null,'expiry-dash-links');
                 tools.append(btn('Усі точки →',openOverview),btn('Налаштування →',()=>openSettings(openDashboard)));controls.append(tools);
-            }else controls.append(btn('Журнал усіх дій →',()=>openActions(null,openDashboard),'expiry-secondary'));
+            }else if(dashboard.view==='actions')controls.append(btn('Журнал усіх дій →',()=>openActions(null,openDashboard),'expiry-secondary'));
         }
         const globalRisk=mode=>{if(busy)return;dashboard.rep=0;dashboard.riskSearch='';switchView('risk',mode);};
         const globalAction=mode=>{if(busy)return;dashboard.actionSearch='';switchView('actions',mode);};
         function renderSummary(s){
             overview.replaceChildren();
             if(dashboard.view==='risk'){
-                const grid=el('div',null,'expiry-dash-metrics');
+                const grid=el('div',null,'expiry-dash-metrics expiry-compact-metrics');
                 grid.append(dashMetric('Потрібно перевірити',s.duePositions,fmt(s.dueShops)+' точок','amber',()=>globalRisk('due')),
-                    dashMetric('Підтверджений ризик',s.confirmedPositions,fmt(s.confirmedShops)+' точок','red',()=>globalRisk('confirmed')),
-                    dashMetric('Критичні залишки',s.criticalConfirmed,fmt(s.expiredConfirmed)+' дата минула · '+fmt(s.expiresToday)+' сьогодні','critical',()=>globalRisk('critical')),
-                    dashMetric('Очікують рішення',s.pendingActions,fmt(s.approvedActions)+' вже погоджено','blue',()=>globalAction('proposed')));
+                    dashMetric('Підтверджені ризики',s.confirmedPositions,fmt(s.criticalConfirmed)+' критичних','red',()=>globalRisk('confirmed')));
                 const footer=el('div',null,'expiry-dash-substats');
                 footer.append(el('strong','Перевірено сьогодні: '+fmt(s.checkedToday)),el('span','По всіх точках'));
                 overview.append(grid,footer);
-                if(s.historyRepeatPositions!==undefined){
-                    const link=btn('Повторні повернення 1С · '+fmt(s.historyRepeatPositions)+' →',()=>globalRisk('history1c'),'expiry-history-filter-link');
-                    overview.append(link,el('p','Пріоритет наявних перевірок за останні 90 днів звітів 1С. Підтверджені ризики та критичні терміни важливіші.','expiry-note'));
+                if(s.warningPositions!==undefined){
+                    const b=btn('',()=>switchView('warnings'),'expiry-warning-shortcut');
+                    b.append(el('div','⚠ Проблемні товари за історією 1С'),el('strong',fmt(s.warningPositions)+' · '+fmt(s.warningShops)+' точок →'));
+                    overview.append(b);
                 }
+
                 if(s.noSettings)overview.append(el('p','Терміни товарів ще не налаштовані.','expiry-notice'));
                 else if(s.unmapped||s.noHistory)overview.append(el('p',[s.unmapped?fmt(s.unmapped)+' без однозначного коду 1С':'',s.noHistory?fmt(s.noHistory)+' без історії контрольованих поставок':''].filter(Boolean).join(' · '),'expiry-note'));
+            }else if(dashboard.view==='warnings'){
+                const grid=el('div',null,'expiry-dash-metrics expiry-return-summary');
+                grid.append(stat('Товар / точка',s.warningPositions,'red'),stat('Проблемні точки',s.warningShops,'amber'));
+                const note=el('details',null,'expiry-warning-rules');note.append(el('summary','Як визначається ризик?'),
+                    el('p','За 90 днів: від 2 різних документів повернення і повернено від 3 кг / 10 шт, або не менш ніж 15% реалізації (від 1 кг / 3 шт та без відомих розбіжностей одиниць).'),
+                    el('p','Тільки зіставлені дані 1С. Це не фактичний залишок; неповна історія може не показати всі ризики.'));
+                overview.append(grid,note);
+                if(s.warningDataAvailable===false)overview.append(el('p','Історія 1С тимчасово недоступна. Оновіть екран.','expiry-notice'));
             }else if(dashboard.view==='actions'){
                 const grid=el('div',null,'expiry-dash-metrics');
                 grid.append(dashMetric('Очікують погодження',s.pendingActions,'Потрібне рішення','amber',()=>globalAction('proposed')),
@@ -511,7 +575,7 @@
             if(busy||ticket!==seq)return;
             clearTimeout(timer);const id=++request;abort?.abort();abort=new AbortController();
             const controller=abort,timeout=setTimeout(()=>controller.abort(),18000);
-            const view=dashboard.view,mode=view==='team'?'all':dashboard[modeKey()];
+            const view=dashboard.view,mode=view==='team'||view==='warnings'?'all':dashboard[modeKey()];
             const params=new URLSearchParams({day:String(dashboard.day),view,mode,
                 rep:String(view==='risk'?dashboard.rep:0),search:view==='team'?'':dashboard[searchKey()].trim(),offset:String(dashboard.offset)});
             refresh.disabled=true;list.replaceChildren();paging.hidden=true;status.textContent='Завантаження…';
@@ -526,16 +590,23 @@
                 const s=data.summary,stamp=new Date(data.generatedAt);
                 const clock=Number.isNaN(+stamp)?'':new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit'}).format(stamp);
                 dateLine.textContent=date(data.date)+(clock?' · оновлено '+clock:'');
-                tabs.risk.textContent='Ризики';tabs.team.textContent='Команда';
+                tabs.risk.textContent='Перевірки';tabs.team.textContent='Команда';
+                if(view==='warnings'&&!Array.isArray(data.warningRows))throw Error('Оновіть сервер для перегляду проблемних товарів.');
                 const n=s.pendingActions+s.approvedActions;tabs.actions.textContent=n?'Дії · '+fmt(n):'Дії';
                 renderSummary(s);list.replaceChildren();
                 if(view==='team'){
                     status.textContent='Торгові представники · '+fmt(data.team.length);renderTeam(data.team);
                 }else{
-                    status.textContent=fmt(data.count)+(view==='risk'?' позицій за фільтром':' активних дій за фільтром');
-                    const rows=view==='risk'?(data.riskRows||[]):(data.actionRows||[]);
-                    if(!rows.length)list.append(el('p',view==='risk'?'Немає позицій за цим фільтром.':'Немає активних дій за цим фільтром.','expiry-dash-empty'));
-                    for(const row of rows)list.append(view==='risk'?renderRisk(row):actionCard(row,ticket,load,()=>openShop(row.shopId,openDashboard,row.article)));
+                    status.textContent=fmt(data.count)+(view==='risk'?' позицій за фільтром':view==='warnings'?' проблемних товарів за фільтром':' активних дій за фільтром');
+                    const rows=view==='risk'?(data.riskRows||[]):view==='warnings'?data.warningRows:(data.actionRows||[]);
+                    if(!rows.length)list.append(el('p',view==='risk'?'Немає позицій за цим фільтром.':view==='warnings'?(s.warningDataAvailable===false?'Не вдалося прочитати історію 1С.':'Немає попереджень за зіставленими звітами 1С та цим фільтром.'):'Немає активних дій за цим фільтром.','expiry-dash-empty'));
+                    for(const row of rows){
+                        if(view==='warnings'){
+                            const card=warningCard(row.warning,row.shopName+(row.address?' · '+row.address:''));
+                            card.append(btn('Відкрити точку →',()=>openShop(row.shopId,openDashboard,row.warning.article,true),'expiry-primary'));
+                            list.append(card);
+                        }else list.append(view==='risk'?renderRisk(row):actionCard(row,ticket,load,()=>openShop(row.shopId,openDashboard,row.article)));
+                    }
                     renderPaging(data);
                 }
             }catch(e){
@@ -797,24 +868,40 @@
         const articles=new Set((items||[]).map(x=>String(x.article||'').trim()));
         return (selectedData.items||[]).filter(x=>x.confirmedRisk&&x.observation?.quantity>0&&articles.has(String(x.article)));
     }
+    function historyRisks(shopId,items){
+        if(!selectedData||Number(selectedData.shopId)!==Number(shopId))return [];
+        const articles=new Set((items||[]).map(x=>String(x.article||'').trim()));
+        return (selectedData.returnWarnings||[]).filter(x=>articles.has(String(x.article)));
+    }
+    function historyWarningText(w){
+        const h=w.history1C;
+        return w.productName+' · повернено '+fmt(h.returned)+' '+h.unit+' · '+fmt(h.returnDocs)+' док.'+(h.returnRatio==null?'':' · '+fmt(h.returnRatio)+'%');
+    }
     function cartWarning(){
         const anchor=document.getElementById('drawerSendButton');if(!anchor)return;
         let warning=document.getElementById('expiryCartWarning');
         const shop=typeof getSelectedShop==='function'?getSelectedShop():selectedShop;
         const items=typeof state!=='undefined'?state.orderCart:[];
-        const risks=riskItems(shop?.id,items);
-        if(!risks.length){if(warning)warning.hidden=true;return;}
+        const risks=riskItems(shop?.id,items),history=historyRisks(shop?.id,items);
+        if(!risks.length&&!history.length){if(warning)warning.hidden=true;return;}
         if(!warning){warning=el('div',null,'expiry-cart-warning');warning.id='expiryCartWarning';anchor.before(warning);}
-        warning.hidden=false;
-        warning.replaceChildren(el('strong','У точці є підтверджені ризикові залишки'),
+        warning.hidden=false;warning.replaceChildren();
+        if(risks.length)warning.append(el('strong','У точці є підтверджені ризикові залишки'),
             ...risks.slice(0,5).map(x=>el('p',x.productName+' · '+fmt(x.observation.quantity)+' '+x.observation.unit+' · перевірено '+date(x.observation.checkedAt))),
-            el('small',(risks.length>5?'Ще '+(risks.length-5)+' поз. · ':'')+'Перевірте необхідність нової поставки. Замовлення не блокується.'));
+            ...(risks.length>5?[el('small','Ще '+fmt(risks.length-5)+' поз.')]:[]));
+        if(history.length)warning.append(el('strong','⚠ Часті / великі повернення на цій точці'),
+            ...history.slice(0,5).map(w=>el('p',historyWarningText(w))),
+            ...(history.length>5?[el('small','Ще '+fmt(history.length-5)+' поз.')]:[]));
+        warning.append(el('small','Уточніть попит та залишок. Замовлення не блокується.'));
     }
     window.viarExpiryCartWarning=cartWarning;
     window.viarExpiryConfirmOrder=order=>{
-        const risks=riskItems(order.shop.id,order.orderItems);
-        return !risks.length||confirm('На точці є підтверджений проблемний залишок:\n'+risks.slice(0,5).map(x=>x.productName+' ('+fmt(x.observation.quantity)+' '+x.observation.unit+')').join('\n')+
-            (risks.length>5?'\nЩе '+(risks.length-5)+' поз.':'')+'\n\nПродовжити замовлення?');
+        const risks=riskItems(order.shop.id,order.orderItems),history=historyRisks(order.shop.id,order.orderItems);
+        if(!risks.length&&!history.length)return true;
+        const lines=[];
+        if(risks.length)lines.push('Підтверджений ризиковий залишок:',...risks.slice(0,5).map(x=>x.productName+' ('+fmt(x.observation.quantity)+' '+x.observation.unit+')'),...(risks.length>5?['Ще '+(risks.length-5)+' поз.']:[]));
+        if(history.length)lines.push('Історія 1С: часті / великі повернення:',...history.slice(0,5).map(historyWarningText),...(history.length>5?['Ще '+(history.length-5)+' поз.']:[]));
+        return confirm(lines.join('\n')+'\n\nУточніть необхідність поставки. Продовжити замовлення?');
     };
     window.viarExpiryRefreshForOrder=async order=>{
         if(!allowed()||!order.orderItems?.length)return;
@@ -845,7 +932,7 @@
             if(rev!==selectedRevision)return;
             selectedData=data;selectedDataAt=Date.now();cartWarning();
             shopLaunch.textContent='Терміни · '+countText(data);
-            shopLaunch.classList.toggle('expiry-launch-warning',data.dueCount>0||data.confirmedCount>0);
+            shopLaunch.classList.toggle('expiry-launch-warning',data.dueCount>0||data.confirmedCount>0||data.returnWarnings?.length>0);
         } catch {
             if(rev===selectedRevision){shopLaunch.textContent='Терміни · перевірити';shopLaunch.classList.remove('expiry-launch-warning');}
         }
@@ -861,9 +948,9 @@
             for(const card of routePanel.querySelectorAll('.route-shop-card[data-shop-id]')){
                 card.querySelector('.expiry-route-badge')?.remove();
                 const x=map.get(Number(card.dataset.shopId)); if(!x)continue;
-                if(!x.dueCount&&!x.confirmedCount&&!x.checkedTodayCount&&x.state!=='unmapped')continue;
+                if(!x.dueCount&&!x.confirmedCount&&!x.checkedTodayCount&&!x.returnWarningCount&&x.state!=='unmapped')continue;
                 const b=btn('Терміни · '+countText(x),()=>openShop(x.shopId),'expiry-route-badge');
-                if(x.dueCount||x.confirmedCount)b.classList.add('expiry-launch-warning');
+                if(x.dueCount||x.confirmedCount||x.returnWarningCount)b.classList.add('expiry-launch-warning');
                 const heading=card.querySelector('.route-shop-heading');
                 if(heading)heading.after(b);else card.prepend(b);
             }
@@ -881,7 +968,7 @@
         if(!allowed())return;
         for(const [selector,id] of [['#crmHome .crm-home-links','expiryHomeLink'],['#crmMenu','expiryMenuLink']]){
             const root=document.querySelector(selector);
-            if(root&&!document.getElementById(id)){const b=btn('Контроль термінів →',openExpiryEntry);b.id=id;root.append(b);}
+            if(root&&!document.getElementById(id)){const b=btn(access.manager?'Контроль повернень →':'Контроль термінів →',openExpiryEntry);b.id=id;root.append(b);}
         }
         const adminGrid=document.querySelector('#adminHome .admin-home-grid');
         if(access.manager&&adminGrid&&!document.getElementById('expiryAdminLink')){

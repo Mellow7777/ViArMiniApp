@@ -434,6 +434,11 @@
                 const mismatchRows=mismatch.reduce((n,{x})=>n+x.lines,0);
                 note.textContent='Розбіжності одиниць: '+fmt(mismatchRows)+' · дробові шт: '+fmt(data.fractional)+
                     ' · сума не вказана: '+fmt(data.missingAmounts)+'. Змінені документи та конфлікти пропускаються, не перезаписуються.';
+                if(data.roundedGroups>0){
+                    const amount=n=>Number(n).toLocaleString('uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2});
+                    note.textContent+=' Допустиме округлення 1С: підсумок '+amount(data.reportAmount)+' грн, документи '+amount(data.documentAmount)+
+                        ' грн, різниця '+amount(data.roundingDifference)+' грн. Оригінальні суми документів не змінюються.';
+                }
                 unitSummary.textContent='Одиниці та дробові шт · '+fmt(mismatchRows)+' рядків з розбіжностями';
                 unitDetails.hidden=!mismatchRows&&!data.fractional;
                 const affected=groups.filter(({x,target})=>x.fractional||unitMismatch(x,target));

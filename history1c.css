@@ -36,3 +36,26 @@
 .history1c-panel .history1c-single-action{grid-template-columns:minmax(0,1fr)}
 .history1c-panel .history1c-excluded-link{display:block;width:100%;margin-top:8px;text-align:center}
 @media(prefers-color-scheme:dark){.history1c-panel .history1c-exclude{background:#52342e;border-color:#805247;color:#ffbfac}}
+
+.history1c-panel .history1c-detail-button{display:block;width:100%;margin-top:10px}
+.history1c-panel .history1c-detail-controls{gap:10px}
+.history1c-panel .history1c-detail-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.history1c-panel .history1c-detail-switch-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.history1c-panel .history1c-detail-switch button{padding:8px 5px;white-space:normal;overflow-wrap:anywhere;font-size:13px;min-width:0}
+.history1c-panel .history1c-detail-summary{display:flex;flex-direction:column;gap:8px}
+.history1c-panel .history1c-detail-summary>p{margin:0}
+.history1c-panel .history1c-detail-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:10px}
+.history1c-panel .history1c-document{padding:14px;align-self:start}
+.history1c-panel .history1c-document-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.history1c-panel .history1c-return-badge,.history1c-panel .history1c-sale-badge{display:inline-block;padding:5px 9px;border-radius:8px;background:#ffe8e4;color:#a13d31;font-size:12px;font-weight:700}
+.history1c-panel .history1c-sale-badge{background:#e0f4e7;color:#25714a}
+.history1c-panel .history1c-document h3{margin-top:8px}
+.history1c-panel .history1c-document-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(78px,auto);gap:6px 9px;border-top:1px solid var(--r-border);margin-top:10px;padding-top:10px}
+.history1c-panel .history1c-document-name,.history1c-panel .history1c-document-values{display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.history1c-panel .history1c-document-name strong{font-size:13px;line-height:1.4}
+.history1c-panel .history1c-document-values{text-align:right;font-variant-numeric:tabular-nums}
+.history1c-panel .history1c-document-values strong{font-size:16px}
+.history1c-panel .history1c-return-value{color:#a13d31}
+.history1c-panel .history1c-line-warning{grid-column:1/-1;margin:0;color:#9e5517;font-size:12px}
+@media(prefers-color-scheme:dark){.history1c-panel .history1c-return-value,.history1c-panel .history1c-line-warning{color:#ffbfac}.history1c-panel .history1c-return-badge{background:#513632;color:#ffbfac}.history1c-panel .history1c-sale-badge{background:#264c3a;color:#a8e6c2}}
+@media(max-width:340px){.history1c-panel .history1c-detail-switch{gap:4px}.history1c-panel .history1c-detail-switch button{font-size:12px}.history1c-panel .history1c-document-line{grid-template-columns:minmax(0,1fr) minmax(74px,auto);gap:6px}}

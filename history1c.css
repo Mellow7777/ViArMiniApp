@@ -59,3 +59,21 @@
 .history1c-panel .history1c-line-warning{grid-column:1/-1;margin:0;color:#9e5517;font-size:12px}
 @media(prefers-color-scheme:dark){.history1c-panel .history1c-return-value,.history1c-panel .history1c-line-warning{color:#ffbfac}.history1c-panel .history1c-return-badge{background:#513632;color:#ffbfac}.history1c-panel .history1c-sale-badge{background:#264c3a;color:#a8e6c2}}
 @media(max-width:340px){.history1c-panel .history1c-detail-switch{gap:4px}.history1c-panel .history1c-detail-switch button{font-size:12px}.history1c-panel .history1c-document-line{grid-template-columns:minmax(0,1fr) minmax(74px,auto);gap:6px}}
+
+/* v18.4.6: owner-only global mapping */
+.history1c-panel .history1c-topnav{flex-wrap:nowrap;gap:5px}
+.history1c-panel .history1c-topnav button{min-width:0;flex:1;white-space:normal;overflow-wrap:anywhere;padding:10px 5px;font-size:12px}
+.history1c-panel .global-map-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.history1c-panel .global-map-counts .returns-stat{min-width:0;padding:10px}
+.history1c-panel .global-map-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.history1c-panel .global-map-actions p,.history1c-panel .global-map-actions .history1c-primary{grid-column:1/-1}
+.history1c-panel .global-map-actions button{min-width:0;white-space:normal;overflow-wrap:anywhere;padding:10px 6px}
+.history1c-panel .global-map-row{min-width:0;display:flex;flex-direction:column;gap:7px}
+.history1c-panel .global-map-row p{margin:0;overflow-wrap:anywhere}
+.history1c-panel .global-map-return{font-weight:600}
+.history1c-panel .global-map-chosen{padding:9px;border-radius:9px;background:#e5f3ed;color:#236444;line-height:1.4}
+.history1c-panel .global-map-chooser{padding:10px;min-width:0;box-shadow:none}
+@media(prefers-color-scheme:dark){.history1c-panel .global-map-chosen{background:#264c3a;color:#a8e6c2}}
+.history1c-panel .global-map-confirm{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.history1c-panel .global-map-confirm p{grid-column:1/-1}
+.history1c-panel .global-map-confirm .history1c-primary{grid-column:auto}

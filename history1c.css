@@ -19,3 +19,15 @@
 .history1c-panel details.history1c-card>p{margin:8px 0}
 .history1c-panel .returns-card strong{font-size:15px;overflow-wrap:anywhere}
 @media(prefers-color-scheme:dark){.history1c-panel .history1c-ok{color:#a8e6c2}.history1c-panel .history1c-note{background:#593d24;color:#ffe1b4}}
+
+.history1c-panel .history1c-quick-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.history1c-panel .history1c-quick-actions button{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25;padding:10px 7px}
+.history1c-panel .history1c-suggestions{display:flex;flex-direction:column;gap:7px;min-width:0;padding-top:4px}
+.history1c-panel button.history1c-suggestion{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;white-space:normal;min-width:0;width:100%;padding:10px 12px;border:1px solid var(--r-border);background:var(--r-card);color:inherit;overflow-wrap:anywhere;line-height:1.3}
+.history1c-panel .history1c-suggestion strong{font-size:14px}
+.history1c-panel .history1c-suggestion span{font-size:12px;white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.history1c-panel .history1c-unit-list{display:flex;flex-direction:column;gap:8px;padding-top:8px}
+.history1c-panel .history1c-unit-row{border-top:1px solid var(--r-border);padding-top:8px;overflow-wrap:anywhere}
+.history1c-panel .history1c-units summary{cursor:pointer;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.history1c-panel [hidden]{display:none!important}
+@media(max-width:330px){.history1c-panel .history1c-quick-actions{grid-template-columns:1fr}}

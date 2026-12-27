@@ -164,3 +164,13 @@ body.expiry-open .floating-cart-button{display:none!important}
     .expiry-dash-list:has(.expiry-dash-rep){grid-template-columns:minmax(0,1fr)}
     .expiry-dash-list>.expiry-dash-empty{grid-column:1/-1}
 }
+
+.expiry-panel .expiry-history-evidence{display:flex;flex-direction:column;gap:5px;margin:10px 0;padding:10px 12px;border:1px solid var(--e-line);border-radius:12px;background:var(--e-card);overflow-wrap:anywhere}
+.expiry-panel .expiry-history-evidence.repeat{border-left:4px solid #d28b2b}
+.expiry-panel .expiry-history-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+.expiry-panel .expiry-history-evidence p{font-size:13px;line-height:1.4;margin:0;color:inherit}
+.expiry-panel .expiry-history-evidence small{display:block;color:var(--e-muted);font-size:11px;line-height:1.4}
+.expiry-panel .expiry-history-filter-link{display:block;width:100%;margin-top:8px;min-width:0;text-align:center;white-space:normal}
+.expiry-panel .expiry-dash-filters.history-five{grid-template-columns:repeat(6,minmax(0,1fr))}
+.expiry-panel .expiry-dash-filters.history-five button{grid-column:span 2;white-space:normal;overflow-wrap:anywhere}
+.expiry-panel .expiry-dash-filters.history-five button:nth-child(n+4){grid-column:span 3}

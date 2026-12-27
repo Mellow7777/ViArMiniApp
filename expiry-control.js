@@ -101,11 +101,29 @@
     }
     function badge(text, cls = '') { return el('span',text,'expiry-badge '+cls); }
     const daysText = n => n === null || n === undefined ? '' : n < 0 ? 'Минуло '+Math.abs(n)+' дн.' : n === 0 ? 'Дата сьогодні' : 'Залишилося '+n+' дн.';
+    function historyEvidence(item){
+        const h=item?.history1C;
+        if(!h)return null;
+        const repeat=h.level==='repeat',returned=h.level==='returned';
+        const box=el('div',null,'expiry-history-evidence'+(repeat?' repeat':''));
+        const top=el('div',null,'expiry-history-head');
+        top.append(el('strong','Історія 1С'),
+            badge(repeat?'Повторні повернення':returned?'Є повернення':h.level==='no_returns'?'У звітах без повернень':'Потребує уточнення',repeat||returned?'amber':''));
+        box.append(top,el('p','Реалізовано '+fmt(h.sold)+' '+h.unit+' · '+fmt(h.saleDocs)+' док.'),
+            el('p','Повернено '+fmt(h.returned)+' '+h.unit+' · '+fmt(h.returnDocs)+' док.'));
+        if(h.returnRatio!==null&&h.returnRatio!==undefined)box.append(el('small','Повернення / реалізація за період: '+fmt(h.returnRatio)+'%'));
+        box.append(el('small',date(h.from)+' — '+date(h.to)+' · завантажено звіти за '+fmt(h.coveredDays)+' із '+fmt(h.windowDays)+' днів'));
+        if(h.invalidRows)box.append(el('small','Не враховано '+fmt(h.invalidRows)+' рядків через одиниці / дробові шт.'));
+        if(repeat)box.append(el('small','Вищий пріоритет серед перевірок з однаковою терміновістю.'));
+        box.append(el('small','Історія не підтверджує фактичний залишок або продаж покупцям магазину.'));
+        return box;
+    }
     function countText(data) {
         if (data.state !== 'ok') return stateText[data.state] || 'Немає даних';
         const parts = [];
         if (data.dueCount) parts.push('Перевірити: '+data.dueCount);
         if (data.confirmedCount) parts.push('Підтверджений ризик: '+data.confirmedCount);
+        if (data.historyRepeatCount) parts.push('Повторні 1С: '+data.historyRepeatCount);
         if (data.checkedTodayCount) parts.push('Перевірено сьогодні: '+data.checkedTodayCount);
         return parts.join(' · ') || 'Зараз перевірка не потрібна';
     }
@@ -225,6 +243,7 @@
                     if(item.confirmedRisk)checked.append(badge('Підтверджений ризик','red'));
                     card.append(checked);
                 }
+                const evidence=historyEvidence(item);if(evidence)card.append(evidence);
                 const form=el('form',null,'expiry-check-form');form.hidden=true;
                 const qty=el('input'); qty.type='number';qty.min='0.001';qty.max='100000';qty.step='0.001';qty.inputMode='decimal';qty.placeholder='0,000';qty.required=true;
                 const unit=el('select');for(const u of ['кг','шт']){const o=el('option',u);o.value=u;unit.append(o);}unit.value=item.suggestedUnit;
@@ -275,7 +294,7 @@
                 }
             }
             if(focusCard)setTimeout(()=>{if(ticket===seq)focusCard.scrollIntoView?.({block:'start'});},0);
-            if (data.items?.length) body.append(el('p','Якщо перевірити не вдалося, залиште позицію без підтвердження. Вона залишиться у списку.','expiry-note'));
+            if (data.items?.length) body.append(el('p','Статистика 1С допомагає визначити черговість. Відсутність повернень не скасовує перевірку. Якщо перевірити не вдалося, залиште позицію без підтвердження.','expiry-note'));
         } catch(error) { errorScreen(ticket,error,()=>openShop(id,back,focusArticle)); }
     }
 
@@ -291,7 +310,7 @@
         return openOverview();
     }
     const weekNames=['Сьогодні','Понеділок','Вівторок','Середа','Четвер','П’ятниця'];
-    const dashModeLabels={all:'Усі',due:'Перевірити',confirmed:'Підтверджені',critical:'Критичні',proposed:'Очікують',approved:'Погоджені'};
+    const dashModeLabels={all:'Усі',due:'Перевірити',confirmed:'Підтверджені',critical:'Критичні',history1c:'Повторні 1С',proposed:'Очікують',approved:'Погоджені'};
     function dashMetric(label,value,detail,tone,click){
         const b=btn('',click,'expiry-dash-metric '+tone);
         const top=el('span',label,'expiry-dash-label');
@@ -373,8 +392,8 @@
                 controls.append(row);
                 if(dashboard.view==='team')return;
             }
-            const choices=dashboard.view==='risk'?['all','due','confirmed','critical']:['all','proposed','approved'];
-            const modes=el('div',null,'expiry-dash-filters '+(choices.length===3?'three':''));
+            const choices=dashboard.view==='risk'?['all','due','confirmed','critical','history1c']:['all','proposed','approved'];
+            const modes=el('div',null,'expiry-dash-filters '+(choices.length===3?'three':choices.length===5?'history-five':''));
             for(const key of choices){
                 const b=btn(dashModeLabels[key],()=>{
                     if(busy)return;
@@ -406,6 +425,10 @@
                 const footer=el('div',null,'expiry-dash-substats');
                 footer.append(el('strong','Перевірено сьогодні: '+fmt(s.checkedToday)),el('span','По всіх точках'));
                 overview.append(grid,footer);
+                if(s.historyRepeatPositions!==undefined){
+                    const link=btn('Повторні повернення 1С · '+fmt(s.historyRepeatPositions)+' →',()=>globalRisk('history1c'),'expiry-history-filter-link');
+                    overview.append(link,el('p','Пріоритет наявних перевірок за останні 90 днів звітів 1С. Підтверджені ризики та критичні терміни важливіші.','expiry-note'));
+                }
                 if(s.noSettings)overview.append(el('p','Терміни товарів ще не налаштовані.','expiry-notice'));
                 else if(s.unmapped||s.noHistory)overview.append(el('p',[s.unmapped?fmt(s.unmapped)+' без однозначного коду 1С':'',s.noHistory?fmt(s.noHistory)+' без історії контрольованих поставок':''].filter(Boolean).join(' · '),'expiry-note'));
             }else if(dashboard.view==='actions'){
@@ -431,6 +454,7 @@
                 actual.append(left,right);card.append(actual);
             }
             if(i.estimatedExpiry)card.append(el('p','Розрахункова дата: '+date(i.estimatedExpiry)+' · не фактичний залишок','expiry-dash-estimate'));
+            const evidence=historyEvidence(i);if(evidence)card.append(evidence);
             const chips=el('div',null,'expiry-dash-chips');
             if(i.needsCheck)chips.append(badge('Відкрита перевірка','amber'));
             else if(row.checkedToday)chips.append(badge('Перевірено сьогодні','green'));
